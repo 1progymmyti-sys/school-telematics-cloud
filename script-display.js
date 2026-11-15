@@ -252,11 +252,127 @@ window.handleSlideVideoError = function(vid) {
     if (errBox) errBox.style.display = 'flex';
 };
 
-// Helper: Render PDF using PDF.js with fallback to native embed
-async function renderPDFJS(pdfSource, containerId, userScale = 1.0) {
+// ===================================================
+// HIGH-PERFORMANCE SMART TV PDF ENGINE & CACHE
+// Eliminates Smart TV lag by:
+// 1. Converting rendered pages to hardware-accelerated JPEG images
+// 2. In-memory caching (instant 0ms re-display on subsequent rotations)
+// 3. Immediately freeing heavy PDF.js canvases & worker memory
+// 4. Capping DPR on TVs to reduce canvas allocation by 75%
+// 5. Progressively showing Page 1 immediately while rendering remaining pages
+// ===================================================
+const pdfRenderCache = new Map();
+const activePdfIntervals = new Set();
+
+function clearAllPdfIntervals() {
+    activePdfIntervals.forEach(id => clearInterval(id));
+    activePdfIntervals.clear();
+}
+
+window.pdfRenderCache = pdfRenderCache;
+
+function displayCachedPdfPages(cached, container, slideDurationSec = 10, currentSlideItem = null) {
+    if (!container) return;
+    container.innerHTML = '';
+
+    if (cached.numPages === 1 || !cached.pages || cached.pages.length <= 1) {
+        const p = (cached.pages && cached.pages[0]) || null;
+        if (!p) return;
+        const img = document.createElement('img');
+        img.className = 'pdf-canvas pdf-rendered-page';
+        img.src = p.dataUrl;
+        img.style.width = `${p.width}px`;
+        img.style.height = `${p.height}px`;
+        img.style.maxWidth = p.userScale > 1.0 ? 'none' : '100%';
+        img.style.maxHeight = p.userScale > 1.0 ? 'none' : '100%';
+        img.style.objectFit = 'contain';
+        img.style.display = 'block';
+        img.style.margin = 'auto';
+        img.alt = 'Σελίδα 1';
+        container.appendChild(img);
+    } else {
+        const pagesWrapper = document.createElement('div');
+        pagesWrapper.className = 'pdf-pages-carousel';
+
+        const pageImages = cached.pages.map((p, idx) => {
+            const img = document.createElement('img');
+            img.className = 'pdf-canvas pdf-rendered-page';
+            img.src = p.dataUrl;
+            img.style.position = 'absolute';
+            img.style.width = `${p.width}px`;
+            img.style.height = `${p.height}px`;
+            img.style.maxWidth = p.userScale > 1.0 ? 'none' : '100%';
+            img.style.maxHeight = p.userScale > 1.0 ? 'none' : '100%';
+            img.style.objectFit = 'contain';
+            img.style.transition = 'opacity 0.6s ease';
+            img.style.opacity = idx === 0 ? '1' : '0';
+            img.style.pointerEvents = idx === 0 ? 'auto' : 'none';
+            img.alt = `Σελίδα ${idx + 1}`;
+            pagesWrapper.appendChild(img);
+            return img;
+        });
+
+        const badge = document.createElement('div');
+        badge.style.position = 'absolute';
+        badge.style.bottom = '8px';
+        badge.style.right = '8px';
+        badge.style.background = 'rgba(15, 23, 42, 0.85)';
+        badge.style.backdropFilter = 'blur(6px)';
+        badge.style.color = '#fff';
+        badge.style.padding = '4px 10px';
+        badge.style.borderRadius = '12px';
+        badge.style.fontSize = '0.8rem';
+        badge.style.fontWeight = 'bold';
+        badge.style.boxShadow = '0 2px 8px rgba(0,0,0,0.4)';
+        badge.style.zIndex = '5';
+        badge.textContent = `📄 Σελίδα 1 / ${cached.numPages}`;
+        pagesWrapper.appendChild(badge);
+
+        container.appendChild(pagesWrapper);
+
+        // Dynamically compute interval so all pages are given equal screen time
+        const totalMs = Math.max(8000, (slideDurationSec || 10) * 1000);
+        const pageStepMs = Math.max(4500, Math.floor(totalMs / cached.numPages));
+
+        let curPage = 0;
+        const pageInterval = setInterval(() => {
+            if (!document.body.contains(container)) {
+                clearInterval(pageInterval);
+                activePdfIntervals.delete(pageInterval);
+                return;
+            }
+            if (pageImages[curPage]) {
+                pageImages[curPage].style.opacity = '0';
+                pageImages[curPage].style.pointerEvents = 'none';
+            }
+            curPage = (curPage + 1) % cached.numPages;
+            if (pageImages[curPage]) {
+                pageImages[curPage].style.opacity = '1';
+                pageImages[curPage].style.pointerEvents = 'auto';
+            }
+            badge.textContent = `📄 Σελίδα ${curPage + 1} / ${cached.numPages}`;
+        }, pageStepMs);
+        activePdfIntervals.add(pageInterval);
+    }
+
+    if (currentSlideItem && (!currentSlideItem._detectedPdfPages || currentSlideItem._detectedPdfPages < cached.numPages)) {
+        currentSlideItem._detectedPdfPages = cached.numPages;
+        const neededDurationMs = cached.numPages * 6500;
+        if (timer && (!currentSlideItem.duration || currentSlideItem.duration * 1000 < neededDurationMs)) {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                currentIndex++;
+                startRotation();
+            }, neededDurationMs);
+        }
+    }
+}
+
+// Helper: Render PDF using PDF.js with high-performance caching & image conversion
+async function renderPDFJS(pdfSource, containerId, userScale = 1.0, slideDurationSec = 10, currentSlideItem = null) {
     let container = document.getElementById(containerId);
     if (!container) {
-        setTimeout(() => renderPDFJS(pdfSource, containerId, userScale), 80);
+        setTimeout(() => renderPDFJS(pdfSource, containerId, userScale, slideDurationSec, currentSlideItem), 80);
         return;
     }
 
@@ -282,27 +398,6 @@ async function renderPDFJS(pdfSource, containerId, userScale = 1.0) {
             return;
         }
 
-        const pdfjsLib = window.pdfjsLib;
-
-        // Configure worker
-        if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
-            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
-        }
-
-        let pdfData = pdfSource;
-        if (typeof pdfSource === 'string' && pdfSource.startsWith('data:')) {
-            const base64Index = pdfSource.indexOf(';base64,');
-            if (base64Index !== -1) {
-                const base64Data = pdfSource.substring(base64Index + 8);
-                pdfData = base64ToUint8Array(base64Data);
-            }
-        }
-
-        const loadingTask = pdfjsLib.getDocument(pdfData instanceof Uint8Array ? { data: pdfData } : pdfData);
-        const pdf = await loadingTask.promise;
-
-        container.innerHTML = ''; // Clear loading message
-
         // Determine available dimensions robustly
         let w = container.clientWidth;
         let h = container.clientHeight;
@@ -327,43 +422,70 @@ async function renderPDFJS(pdfSource, containerId, userScale = 1.0) {
         const availH = Math.max((h || safeH) - 16, 120);
 
         const userScaleNum = parseFloat(userScale) || 1.0;
-        const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
 
-        // Helper: render a single PDF page to a canvas
-        const renderPageCanvas = async (pageNum) => {
+        // Check In-Memory Cache first (0ms instant display!)
+        const sourceSig = (typeof pdfSource === 'string')
+            ? (pdfSource.length > 200 ? pdfSource.slice(0, 80) + '_' + pdfSource.slice(-80) + '_' + pdfSource.length : pdfSource)
+            : 'pdf_' + containerId;
+        const cacheKey = `${sourceSig}_${Math.round(availW)}x${Math.round(availH)}_${userScaleNum}`;
+
+        if (pdfRenderCache.has(cacheKey)) {
+            const cached = pdfRenderCache.get(cacheKey);
+            displayCachedPdfPages(cached, container, slideDurationSec, currentSlideItem);
+            return;
+        }
+
+        const pdfjsLib = window.pdfjsLib;
+
+        // Configure worker (prefer local worker to prevent CDN latency / network failures on TV)
+        if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
+        }
+
+        let pdfData = pdfSource;
+        if (typeof pdfSource === 'string' && pdfSource.startsWith('data:')) {
+            const base64Index = pdfSource.indexOf(';base64,');
+            if (base64Index !== -1) {
+                const base64Data = pdfSource.substring(base64Index + 8);
+                pdfData = base64ToUint8Array(base64Data);
+            }
+        }
+
+        const loadingTask = pdfjsLib.getDocument(pdfData instanceof Uint8Array ? { data: pdfData } : pdfData);
+        const pdf = await loadingTask.promise;
+
+        // Smart DPR: Capped at 1.0 for large TV displays (saves 75% memory/CPU), max 1.25 on smaller screens
+        const isLargeScreen = window.innerWidth >= 1200;
+        const dpr = isLargeScreen ? 1.0 : Math.min(window.devicePixelRatio || 1, 1.25);
+
+        // Helper: render a single PDF page to a crisp JPEG Data URL and immediately deallocate canvas
+        const renderPageToJpeg = async (pageNum) => {
             const page = await pdf.getPage(pageNum);
             const unscaledViewport = page.getViewport({ scale: 1.0 });
 
             const scaleX = availW / unscaledViewport.width;
             const scaleY = availH / unscaledViewport.height;
-            // Math.min strictly ensures the page fits BOTH width AND height
             const fitScale = Math.min(scaleX, scaleY);
 
             const displayW = Math.max(10, Math.round(unscaledViewport.width * fitScale * userScaleNum));
             const displayH = Math.max(10, Math.round(unscaledViewport.height * fitScale * userScaleNum));
 
-            // High-DPI buffer for crisp text
             const renderScale = fitScale * userScaleNum * dpr;
             const renderViewport = page.getViewport({ scale: renderScale });
 
             const canvas = document.createElement('canvas');
-            canvas.className = 'pdf-canvas';
             canvas.width = renderViewport.width;
             canvas.height = renderViewport.height;
 
-            canvas.style.width = `${displayW}px`;
-            canvas.style.height = `${displayH}px`;
-            canvas.style.maxWidth = userScaleNum > 1.0 ? 'none' : '100%';
-            canvas.style.maxHeight = userScaleNum > 1.0 ? 'none' : '100%';
-            canvas.style.objectFit = 'contain';
-            canvas.style.display = 'block';
-            canvas.style.margin = 'auto';
+            const context = canvas.getContext('2d', { alpha: false });
+            context.fillStyle = '#ffffff';
+            context.fillRect(0, 0, canvas.width, canvas.height);
 
-            const context = canvas.getContext('2d');
             const renderContext = {
                 canvasContext: context,
                 viewport: renderViewport
             };
+
             try {
                 await page.render(renderContext).promise;
             } catch (renderErr) {
@@ -371,65 +493,66 @@ async function renderPDFJS(pdfSource, containerId, userScale = 1.0) {
                     console.warn("PDF page render warning:", renderErr);
                 }
             }
-            return canvas;
+
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+
+            // Free canvas memory immediately
+            canvas.width = 0;
+            canvas.height = 0;
+            if (page.cleanup) page.cleanup();
+
+            return {
+                dataUrl,
+                width: displayW,
+                height: displayH,
+                userScale: userScaleNum
+            };
+        };
+
+        // Render Page 1 first
+        const page1 = await renderPageToJpeg(1);
+        const cachedEntry = {
+            numPages: pdf.numPages,
+            pages: [page1]
         };
 
         if (pdf.numPages === 1) {
-            const canvas = await renderPageCanvas(1);
-            container.appendChild(canvas);
+            if (pdfRenderCache.size >= 25) {
+                const firstKey = pdfRenderCache.keys().next().value;
+                pdfRenderCache.delete(firstKey);
+            }
+            pdfRenderCache.set(cacheKey, cachedEntry);
+            if (pdf.cleanup) pdf.cleanup();
+            displayCachedPdfPages(cachedEntry, container, slideDurationSec, currentSlideItem);
         } else {
-            // Multi-page PDF: cycle pages smoothly
-            const pagesWrapper = document.createElement('div');
-            pagesWrapper.className = 'pdf-pages-carousel';
+            // Immediately show Page 1 while remaining pages render in the background!
+            displayCachedPdfPages(cachedEntry, container, slideDurationSec, currentSlideItem);
 
-            const pageCanvases = [];
-            for (let p = 1; p <= pdf.numPages; p++) {
-                const canvas = await renderPageCanvas(p);
-                canvas.style.position = 'absolute';
-                canvas.style.transition = 'opacity 0.6s ease';
-                canvas.style.opacity = p === 1 ? '1' : '0';
-                canvas.style.pointerEvents = p === 1 ? 'auto' : 'none';
-                pagesWrapper.appendChild(canvas);
-                pageCanvases.push(canvas);
+            // Render remaining pages asynchronously
+            for (let p = 2; p <= pdf.numPages; p++) {
+                const pageP = await renderPageToJpeg(p);
+                cachedEntry.pages.push(pageP);
             }
 
-            const badge = document.createElement('div');
-            badge.style.position = 'absolute';
-            badge.style.bottom = '8px';
-            badge.style.right = '8px';
-            badge.style.background = 'rgba(15, 23, 42, 0.85)';
-            badge.style.backdropFilter = 'blur(6px)';
-            badge.style.color = '#fff';
-            badge.style.padding = '4px 10px';
-            badge.style.borderRadius = '12px';
-            badge.style.fontSize = '0.8rem';
-            badge.style.fontWeight = 'bold';
-            badge.style.boxShadow = '0 2px 8px rgba(0,0,0,0.4)';
-            badge.style.zIndex = '5';
-            badge.textContent = `📄 Σελίδα 1 / ${pdf.numPages}`;
-            pagesWrapper.appendChild(badge);
+            if (pdfRenderCache.size >= 25) {
+                const firstKey = pdfRenderCache.keys().next().value;
+                pdfRenderCache.delete(firstKey);
+            }
+            pdfRenderCache.set(cacheKey, cachedEntry);
+            if (pdf.cleanup) pdf.cleanup();
 
-            container.appendChild(pagesWrapper);
-
-            let curPage = 0;
-            const pageInterval = setInterval(() => {
-                if (!document.body.contains(container)) {
-                    clearInterval(pageInterval);
-                    return;
-                }
-                pageCanvases[curPage].style.opacity = '0';
-                pageCanvases[curPage].style.pointerEvents = 'none';
-                curPage = (curPage + 1) % pdf.numPages;
-                pageCanvases[curPage].style.opacity = '1';
-                pageCanvases[curPage].style.pointerEvents = 'auto';
-                badge.textContent = `📄 Σελίδα ${curPage + 1} / ${pdf.numPages}`;
-            }, 6000);
+            // Refresh carousel with all pages ready
+            if (document.body.contains(container)) {
+                clearAllPdfIntervals();
+                displayCachedPdfPages(cachedEntry, container, slideDurationSec, currentSlideItem);
+            }
         }
     } catch (err) {
         console.error("PDF.js render failed, executing fallback:", err);
         fallback();
     }
 }
+window.renderPDFJS = renderPDFJS;
 
 // Helper: Extract icon/emoji from badge label so only the icon appears in the moving ticker
 function getBadgeIcon(badgeText) {
@@ -1763,6 +1886,7 @@ function playSirenLoop() {
 function startRotation() {
     if (emergencyActive) return;
     if (timer) clearTimeout(timer); // Clear previous
+    clearAllPdfIntervals(); // Clear any running PDF page carousels
 
     // Re-filter slides in case time-based constraints changed
     slides = getActiveSlides(allAnnouncements);
@@ -1776,6 +1900,17 @@ function startRotation() {
 
     let duration = (item.duration || 10) * 1000;
     if (item.type === 'alert' && item.mediaType !== 'schedule_change') duration *= 2; // Double for alert, except schedule_change
+
+    // Dynamic Smart Duration for PDF: Ensure every page has sufficient reading time (min 6.5s per page)
+    if (item.mediaType === 'pdf' || item.mediaType === 'schedule') {
+        const sources = item.mediaSources && item.mediaSources.length > 0 ? item.mediaSources : [item.mediaSource];
+        const pdfSourcesCount = sources.filter(s => s && (s.startsWith('data:application/pdf') || s.toLowerCase().includes('.pdf'))).length;
+        const pageCount = item._detectedPdfPages || 1;
+        const totalItemsToView = Math.max(pdfSourcesCount, pageCount);
+        if (totalItemsToView > 1) {
+            duration = Math.max(duration, totalItemsToView * 6500);
+        }
+    }
 
     timer = setTimeout(() => {
         currentIndex++;
@@ -2107,7 +2242,7 @@ function renderMediaBlock(item, containerId) {
                 setTimeout(() => {
                     startPhotoSlideshow(containerId, pdfSources.length, item.duration || 10, 'fade');
                     pdfSources.forEach((src, idx) => {
-                        renderPDFJS(src, `pdf-container-${item.id}-${idx}`, item.mediaScale || 1.0);
+                        renderPDFJS(src, `pdf-container-${item.id}-${idx}`, item.mediaScale || 1.0, (item.duration || 10) / pdfSources.length, item);
                     });
                 }, 50);
 
@@ -2131,7 +2266,7 @@ function renderMediaBlock(item, containerId) {
                 `;
             } else {
                 pdfSources.forEach((src, idx) => {
-                    setTimeout(() => renderPDFJS(src, `pdf-container-${item.id}-${idx}`, item.mediaScale || 1.0), 50 + (idx * 50));
+                    setTimeout(() => renderPDFJS(src, `pdf-container-${item.id}-${idx}`, item.mediaScale || 1.0, item.duration || 10, item), 50 + (idx * 50));
                 });
                 return `
                     <div style="display: flex; gap: 1rem; width: 100%; height: 100%; justify-content: center; align-items: stretch; padding: 4px; overflow: hidden; box-sizing: border-box;">
@@ -2144,7 +2279,7 @@ function renderMediaBlock(item, containerId) {
                 `;
             }
         } else if (pdfSources.length === 1) {
-            setTimeout(() => renderPDFJS(pdfSources[0], `pdf-container-${item.id}-0`, item.mediaScale || 1.0), 50);
+            setTimeout(() => renderPDFJS(pdfSources[0], `pdf-container-${item.id}-0`, item.mediaScale || 1.0, item.duration || 10, item), 50);
             return `
                 <div id="pdf-container-${item.id}-0" class="pdf-display-wrapper">
                     <div style="color: var(--text-primary); font-size: 1.2rem; margin: auto;">Φόρτωση PDF... ⏳</div>
@@ -2542,7 +2677,7 @@ async function fetchAndRenderExamCalendar(slideId, apiUrl) {
 // the page reloads with a cache-busting URL. A localStorage guard prevents
 // repeated reloads if version.json was updated but script files were not.
 // ===================================================
-const APP_VERSION = '2026_AURORA_V28';
+const APP_VERSION = '2026_AURORA_V29';
 
 async function checkForAppUpdate() {
     try {
