@@ -956,8 +956,34 @@ function initForm() {
             });
         }
 
+        const rawContentHtml = document.getElementById('contentEditor')?.innerHTML || '';
+        const strippedContent = rawContentHtml
+            .replace(/<br\s*\/?>/gi, '')
+            .replace(/&nbsp;/gi, ' ')
+            .replace(/<[^>]*>/g, '')
+            .trim();
+        const cleanContent = strippedContent ? rawContentHtml : '';
+
+        let finalTitle = (fd.get('title') || '').trim();
+        const hideTitle = !finalTitle;
+        if (!finalTitle) {
+            if (['text', 'countdown'].includes(type)) {
+                showToast("Σφάλμα", "Γράψτε έναν τίτλο για την ανακοίνωση.", "error");
+                return;
+            }
+            if (type === 'video' && mediaSource) {
+                finalTitle = mediaSource.split('/').pop().split('?')[0] || 'Βίντεο';
+            } else if (type === 'image' && currentUploadedFiles.length > 0 && currentUploadedFiles[0].name) {
+                finalTitle = currentUploadedFiles[0].name;
+            } else {
+                const typeFallback = { image: 'Εικόνα', video: 'Βίντεο', youtube: 'YouTube', live_image: 'Live Εικόνα', website: 'Ιστοσελίδα', google_slides: 'Παρουσίαση', exam_calendar: 'Ημερολόγιο Διαγωνισμάτων' };
+                finalTitle = typeFallback[type] || 'Ανακοίνωση';
+            }
+        }
+
         const docData = {
-            title: fd.get('title'),
+            title: finalTitle,
+            hideTitle: hideTitle,
             type: fd.get('type'),
             layout: fd.get('layout') || 'fullscreen',
             duration: parseInt(fd.get('duration')) || 10,
@@ -966,7 +992,7 @@ function initForm() {
             startTime: fd.get('startTime') || null,
             endTime: fd.get('endTime') || null,
             mediaType: type,
-            content: document.getElementById('contentEditor').innerHTML,
+            content: cleanContent,
             mediaSource: mediaSource,
             mediaSources: mediaSources,
             mediaScale: parseFloat(fd.get('iframeScale')) || 1.0,
@@ -1256,10 +1282,13 @@ window.previewAnnouncement = async () => {
     }
 
     // Read current form values
-    const title             = document.getElementById('title')?.value || '(Χωρίς τίτλο)';
+    const rawTitleInput     = (document.getElementById('title')?.value || '').trim();
+    const title             = rawTitleInput || '(Χωρίς τίτλο)';
     const type              = document.getElementById('type')?.value || 'info';
     const mediaType         = document.getElementById('mediaType')?.value || 'text';
-    const content           = document.getElementById('contentEditor')?.innerHTML || '';
+    const rawPreviewContent = document.getElementById('contentEditor')?.innerHTML || '';
+    const hasPreviewContent = rawPreviewContent.replace(/<br\s*\/?>/gi, '').replace(/&nbsp;/gi, ' ').replace(/<[^>]*>/g, '').trim().length > 0;
+    const content           = hasPreviewContent ? rawPreviewContent : '';
     const layout            = document.getElementById('layout')?.value || 'fullscreen';
     const duration          = parseInt(document.getElementById('duration')?.value) || 10;
     const multiDisplayMode  = document.getElementById('multiDisplayMode')?.value || 'slideshow';
@@ -1501,7 +1530,7 @@ window.previewAnnouncement = async () => {
             fullPreviewHtml = `
                 <div class="slide active type-${type} layout-fullscreen" style="width:100%;height:100%;position:relative;">
                     ${renderMediaZone()}
-                    ${content ? `<div class="slide-overlay"><h2>${title}</h2><div>${content}</div></div>` : ''}
+                    ${content ? `<div class="slide-overlay">${rawTitleInput ? `<h2>${title}</h2>` : ''}<div>${content}</div></div>` : ''}
                 </div>
             `;
         }
@@ -1603,7 +1632,7 @@ window.editItem = (id) => {
     renderSelectedFiles();
 
     // Fill standard fields
-    document.getElementById('title').value = item.title;
+    document.getElementById('title').value = item.hideTitle ? '' : (item.title || '');
     document.getElementById('type').value = item.type;
     document.getElementById('duration').value = item.duration;
     document.getElementById('startDate').value = item.startDate || '';

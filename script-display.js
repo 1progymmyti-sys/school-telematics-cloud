@@ -2346,11 +2346,16 @@ function renderSlide(item) {
             `;
         } else {
             const mediaHtml = renderMediaBlock(item, slideshowId);
-            const hasOverlay = item.content && item.mediaType !== 'schedule_change';
+            const cleanText = (item.content || '')
+                .replace(/<br\s*\/?>/gi, '')
+                .replace(/&nbsp;/gi, ' ')
+                .replace(/<[^>]*>/g, '')
+                .trim();
+            const hasOverlay = cleanText.length > 0 && item.mediaType !== 'schedule_change';
             container.innerHTML = `
                 <div class="slide active type-${item.type} layout-fullscreen media-${item.mediaType}" style="width:100%; height:100%; position:relative;">
                     ${mediaHtml}
-                    ${hasOverlay ? `<div class="slide-overlay"><h2>${item.title}</h2><div>${item.content}</div></div>` : ''}
+                    ${hasOverlay ? `<div class="slide-overlay">${!item.hideTitle && item.title ? `<h2>${item.title}</h2>` : ''}<div>${item.content}</div></div>` : ''}
                 </div>
             `;
         }
