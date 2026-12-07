@@ -220,14 +220,34 @@ function resolveVideoSource(raw) {
     return { kind: 'video', src: cleanPath, fallback: fallbackUrl };
 }
 
+// Cleanly release Smart TV hardware video decoders before replacing slide DOM
+function releaseSlideVideos(container) {
+    if (!container) return;
+    container.querySelectorAll('video.slide-video').forEach(vid => {
+        try {
+            vid.dataset.released = 'true';
+            vid.onerror = null;
+            vid.onended = null;
+            vid.pause();
+            vid.querySelectorAll('source').forEach(s => {
+                s.onerror = null;
+                s.removeAttribute('src');
+            });
+            vid.removeAttribute('src');
+            vid.load();
+        } catch (e) {}
+    });
+}
+
 // Resilient video error recovery with automatic fallback to GitHub Pages and retry logic
 window.handleSlideVideoError = function(vid) {
-    if (!vid) return;
+    if (!vid || vid.dataset.released === 'true' || !vid.isConnected) return;
     const fallback = vid.dataset.fallback;
     // Step 1: Try absolute GitHub Pages fallback if relative load failed
     if (fallback && !vid.dataset.triedFallback && vid.src !== fallback) {
         vid.dataset.triedFallback = 'true';
         console.warn('Primary video failed, falling back to absolute GitHub Pages URL:', fallback);
+        vid.querySelectorAll('source').forEach(s => s.remove());
         vid.src = fallback;
         vid.load();
         const p = vid.play();
@@ -240,6 +260,7 @@ window.handleSlideVideoError = function(vid) {
         vid.dataset.retries = (retries + 1).toString();
         console.warn(`Video load retry ${retries + 1}/2 in 3 seconds...`);
         setTimeout(() => {
+            if (!vid || vid.dataset.released === 'true' || !vid.isConnected) return;
             vid.load();
             const p = vid.play();
             if (p && p.catch) p.catch(() => {});
@@ -1852,6 +1873,12 @@ function activateEmergency(msg) {
     if (timer) clearTimeout(timer);
 
     const container = document.getElementById('slideContainer');
+    releaseSlideVideos(container);
+    const themeCanvas = document.getElementById('themeCanvas');
+    if (themeCanvas) themeCanvas.style.visibility = '';
+    if (window.__keepAwake && window.__keepAwake.resumeFromSlideVideo) {
+        window.__keepAwake.resumeFromSlideVideo();
+    }
     container.innerHTML = `
         <div class="slide active type-alert" style="background:#dc2626; color:white; z-index:9999; display:flex; flex-direction:column; justify-content:center; align-items:center;">
             <div style="font-size:8rem; animation:pulse 0.5s infinite;">🚨</div>
@@ -2162,20 +2189,35 @@ function renderMediaBlock(item, containerId) {
         if (v.kind === 'iframe') {
             return `<iframe src="${v.src}" allow="autoplay" frameborder="0" style="width:100%; height:100%; border:none; border-radius: 1rem; background:#000;"></iframe>`;
         }
-        // Some TV browsers ignore the autoplay attribute: force muted play() after insertion
+        // Wait briefly after keep-awake decoder release, then force muted play() and manual loop fallback for TVs
         setTimeout(() => {
             document.querySelectorAll('video.slide-video').forEach(vid => {
+                if (vid.dataset.released === 'true' || !vid.isConnected) return;
                 vid.muted = true;
+                if (vid.readyState === 0) {
+                    try { vid.load(); } catch (e) {}
+                }
+                vid.onended = () => {
+                    if (vid.dataset.released === 'true' || !vid.isConnected) return;
+                    try {
+                        vid.currentTime = 0;
+                        const lp = vid.play();
+                        if (lp && lp.catch) lp.catch(() => {});
+                    } catch (e) {}
+                };
                 const p = vid.play();
                 if (p && p.catch) p.catch(() => {});
             });
-        }, 100);
+        }, 180);
         const fallbackAttr = v.fallback ? `data-fallback="${v.fallback}"` : '';
+        const radiusStyle = isSplitLayout ? 'border-radius:1rem;' : '';
         return `
-            <div style="width:100%; height:100%; position:relative; display:flex; align-items:center; justify-content:center; overflow:hidden;">
-                <video class="slide-video" src="${v.src}" ${fallbackAttr} autoplay muted loop playsinline preload="auto" disablepictureinpicture
-                    style="width:100%; height:100%; max-width:100%; max-height:100%; object-fit:contain; background:#000; border-radius:1rem; display:block;"
-                    onerror="window.handleSlideVideoError && window.handleSlideVideoError(this)"></video>
+            <div style="width:100%; height:100%; position:relative; display:flex; align-items:center; justify-content:center; overflow:hidden; background:#000;">
+                <video class="slide-video" ${fallbackAttr} autoplay muted loop playsinline webkit-playsinline="true" preload="auto" disablepictureinpicture
+                    style="width:100%; height:100%; max-width:100%; max-height:100%; object-fit:contain; background:#000; ${radiusStyle} display:block;"
+                    onerror="window.handleSlideVideoError && window.handleSlideVideoError(this)">
+                    <source src="${v.src}" type="video/mp4" onerror="window.handleSlideVideoError && window.handleSlideVideoError(this.parentElement)">
+                </video>
                 <div style="display:none; position:absolute; inset:0; flex-direction:column; align-items:center; justify-content:center; text-align:center; color:#fca5a5; font-size:1.4rem; padding:2rem; background:rgba(15,23,42,0.95); border-radius:1rem;">
                     ⚠️ Το βίντεο δεν βρέθηκε
                     <small style="color:#94a3b8; font-size:1rem; margin-top:0.5rem;">${(item.mediaSource || '').replace(/</g, '&lt;')}</small>
@@ -2308,6 +2350,26 @@ function renderMediaBlock(item, containerId) {
 function renderSlide(item) {
     const container = document.getElementById('slideContainer');
     const layout = item.layout || 'fullscreen';
+
+    // Release any previous slide <video> cleanly before swapping DOM (prevents TV decoder leaks)
+    releaseSlideVideos(container);
+
+    // Suspend keep-awake video & hide overlay particle canvas while a native video slide is active
+    // (Smart TVs typically allow only 1 active hardware video decoder/plane at a time)
+    const resolvedVid = item.mediaType === 'video' ? resolveVideoSource(item.mediaSource) : null;
+    const isNativeVideoSlide = Boolean(resolvedVid && resolvedVid.kind === 'video');
+    const themeCanvas = document.getElementById('themeCanvas');
+    if (isNativeVideoSlide) {
+        if (window.__keepAwake && window.__keepAwake.suspendForSlideVideo) {
+            window.__keepAwake.suspendForSlideVideo();
+        }
+        if (themeCanvas) themeCanvas.style.visibility = 'hidden';
+    } else {
+        if (themeCanvas) themeCanvas.style.visibility = '';
+        if (window.__keepAwake && window.__keepAwake.resumeFromSlideVideo) {
+            window.__keepAwake.resumeFromSlideVideo();
+        }
+    }
 
     // Clear any active slideshow or countdown tickers
     if (slideMediaInterval) {
@@ -2682,7 +2744,7 @@ async function fetchAndRenderExamCalendar(slideId, apiUrl) {
 // the page reloads with a cache-busting URL. A localStorage guard prevents
 // repeated reloads if version.json was updated but script files were not.
 // ===================================================
-const APP_VERSION = '2026_AURORA_V29';
+const APP_VERSION = '2026_AURORA_V30';
 
 async function checkForAppUpdate() {
     try {

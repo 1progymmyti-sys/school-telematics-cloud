@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>School Telematics - Οθόνη Προβολής</title>
-    <link rel="stylesheet" href="style.css?v=2026_AURORA_V29">
+    <link rel="stylesheet" href="style.css?v=2026_AURORA_V30">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
@@ -58,7 +58,7 @@
     </div>
 
     <!-- MAIN SCRIPT CLOUD VERSION (MODULE) -->
-    <script type="module" src="script-display.js?v=2026_AURORA_V29"></script>
+    <script type="module" src="script-display.js?v=2026_AURORA_V30"></script>
 
     <style>
         /* Fix for banner - full width */
@@ -167,6 +167,13 @@
             let keepAwakeAudioCtx = null;
             let keepAwakeAudioStarted = false;
             let fallbackStep = 0;
+            let suspendedForSlideVideo = false;
+            let currentKeepAwakeSrc = vid ? (vid.getAttribute('src') || 'keepawake.mp4') : 'keepawake.mp4';
+            let resumeTimer = null;
+
+            function hasActiveSlideVideo() {
+                return Boolean(document.querySelector('video.slide-video'));
+            }
 
             function markMediaSessionPlaying() {
                 try {
@@ -216,8 +223,12 @@
             }
 
             function tryPlayVideo() {
-                if (!vid || document.hidden) return;
+                if (!vid || document.hidden || suspendedForSlideVideo || hasActiveSlideVideo()) return;
                 try {
+                    if (!vid.getAttribute('src')) {
+                        vid.src = currentKeepAwakeSrc || 'keepawake.mp4';
+                        vid.load();
+                    }
                     // Gently unmute once a user gesture occurred (silent AAC track -> 0 dB)
                     if (hasUserGesture && !unmuteBlocked && vid.muted) {
                         vid.muted = false;
@@ -242,6 +253,35 @@
                 } catch (e) {}
             }
 
+            // Fully release the TV's single hardware video decoder while a slide video plays
+            function suspendForSlideVideo() {
+                if (resumeTimer) {
+                    clearTimeout(resumeTimer);
+                    resumeTimer = null;
+                }
+                suspendedForSlideVideo = true;
+                if (!vid) return;
+                try {
+                    const existingSrc = vid.getAttribute('src');
+                    if (existingSrc) currentKeepAwakeSrc = existingSrc;
+                    vid.pause();
+                    vid.removeAttribute('src');
+                    vid.load();
+                } catch (e) {}
+            }
+
+            // Restore the keep-awake video once the slide video is finished and released
+            function resumeFromSlideVideo() {
+                if (!suspendedForSlideVideo) return;
+                suspendedForSlideVideo = false;
+                if (resumeTimer) clearTimeout(resumeTimer);
+                resumeTimer = setTimeout(() => {
+                    resumeTimer = null;
+                    if (suspendedForSlideVideo || document.hidden || hasActiveSlideVideo()) return;
+                    tryPlayVideo();
+                }, 150);
+            }
+
             function activateKeepAwake(fromGesture) {
                 if (fromGesture) {
                     hasUserGesture = true;
@@ -254,14 +294,17 @@
 
             if (vid) {
                 vid.addEventListener('error', () => {
+                    if (suspendedForSlideVideo || !vid.getAttribute('src')) return;
                     if (fallbackStep === 0 && location.hostname !== '1progymmyti-sys.github.io' && /^https?:/i.test(location.protocol)) {
                         fallbackStep = 1;
-                        vid.src = KEEPAWAKE_GH_URL;
+                        currentKeepAwakeSrc = KEEPAWAKE_GH_URL;
+                        vid.src = currentKeepAwakeSrc;
                         vid.load();
                         tryPlayVideo();
                     } else if (fallbackStep < 2 && KEEPAWAKE_DATA_URI.startsWith('data:')) {
                         fallbackStep = 2;
-                        vid.src = KEEPAWAKE_DATA_URI;
+                        currentKeepAwakeSrc = KEEPAWAKE_DATA_URI;
+                        vid.src = currentKeepAwakeSrc;
                         vid.load();
                         tryPlayVideo();
                     }
@@ -269,6 +312,7 @@
 
                 // Manual loop fallback for legacy Smart TV browsers that ignore loop attribute
                 vid.addEventListener('ended', () => {
+                    if (suspendedForSlideVideo || hasActiveSlideVideo()) return;
                     try {
                         vid.currentTime = 0;
                         tryPlayVideo();
@@ -277,9 +321,9 @@
 
                 // Resume if browser pauses keep-awake video unexpectedly (and no slide video is playing)
                 vid.addEventListener('pause', () => {
-                    if (document.hidden) return;
+                    if (document.hidden || suspendedForSlideVideo || hasActiveSlideVideo()) return;
                     setTimeout(() => {
-                        if (!document.hidden && vid.paused) {
+                        if (!document.hidden && !suspendedForSlideVideo && !hasActiveSlideVideo() && vid.paused) {
                             tryPlayVideo();
                         }
                     }, 1500);
@@ -309,15 +353,18 @@
             // Watchdog every 25s to keep video, Wake Lock, and audio alive
             setInterval(() => {
                 if (document.hidden) return;
-                if (vid && vid.paused) tryPlayVideo();
+                if (vid && vid.paused && !suspendedForSlideVideo && !hasActiveSlideVideo()) tryPlayVideo();
                 requestScreenWakeLock();
                 if (hasUserGesture) ensureSilentAudioLoop();
             }, 25000);
 
             window.__keepAwake = {
                 activate: activateKeepAwake,
+                suspendForSlideVideo,
+                resumeFromSlideVideo,
                 getStatus: () => ({
                     hasUserGesture,
+                    suspendedForSlideVideo,
                     videoPaused: vid ? vid.paused : null,
                     videoMuted: vid ? vid.muted : null,
                     videoReadyState: vid ? vid.readyState : null,
