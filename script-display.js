@@ -1,4 +1,4 @@
-import { db, doc, onSnapshot, collection, query, orderBy, updateDoc, deleteDoc } from "./firebase-config.js";
+import { db, doc, onSnapshot, collection, query, orderBy, updateDoc, deleteDoc, setDoc } from "./firebase-config.js";
 import ParticleEngine from "./canvas-particles.js?v=exams_fix2";
 
 // Global State
@@ -18,6 +18,7 @@ let lastTickerContent = '';
 let tickerSequence = [];
 let tickerSequenceIndex = 0;
 let cachedRssItems = [];
+const IS_MINI_PREVIEW = new URLSearchParams(window.location.search).get('preview') === '1';
 
 // ===================================================
 // GREEK OFFICIAL NETWORK TIME SYNCHRONIZATION ENGINE
@@ -1406,17 +1407,23 @@ async function cleanupExpiredAnnouncementsFromDisplay(items) {
     }
 }
 
-// Helper: Get Active Slides
+// Helper: Get Active Slides (filtered by B4 Multi-Screen Zone)
 const getActiveSlides = (list) => {
     const now = getGreekNow();
     const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const currentHHMM = window._auroraSimulatedHHMM
         ? window._auroraSimulatedHHMM
         : (String(now.getHours()).padStart(2, '0') + ":" + String(now.getMinutes()).padStart(2, '0'));
+    const screenZoneParam = (new URLSearchParams(window.location.search).get('screen') || '').trim().toLowerCase();
+    const activeScreenZone = screenZoneParam || 'entrance';
 
     const filtered = (list || []).filter(item => {
         if (item.isPaused) return false; // Filter paused items
         if (isExpiredUrgentOrSchedule(item)) return false; // Filter expired urgent/schedule slides immediately
+
+        // B4: Multi-screen zone filter ('all' or unset displays everywhere; specific zone displays only on matching screen)
+        const target = (item.targetScreen || 'all').trim().toLowerCase();
+        if (target !== 'all' && target !== activeScreenZone) return false;
 
         // 1. Ειδικοί κανόνες για Αλλαγές Προγράμματος / Αναπληρώσεις
         if (isScheduleChangeSlide(item)) {
@@ -1455,6 +1462,7 @@ const getActiveSlides = (list) => {
         }
 
         // 2. Κανονικές Ανακοινώσεις
+        if (Array.isArray(item.repeatDays) && item.repeatDays.length > 0 && !item.repeatDays.includes(now.getDay())) return false;
         if (item.startDate && todayStr < item.startDate) return false;
         if (item.endDate && todayStr > item.endDate) return false;
 
@@ -1481,15 +1489,110 @@ function getSlideHoursSignature(s) {
     return `${s.id || ''}[${hrs}]`;
 }
 
+// ===================================================
+// D2: OFFLINE SNAPSHOT CACHE & AUTO-RECOVERY ENGINE
+// Keeps the TV running smoothly if school internet drops
+// ===================================================
+let hasReceivedLiveSettings = false;
+let hasReceivedLiveAnnouncements = false;
+
+function saveOfflineCache(key, data) {
+    try {
+        localStorage.setItem(key, JSON.stringify(data));
+    } catch (e) {
+        // QuotaExceededError (e.g. large base64 PDFs/images): store compact copy without >250KB inline blobs
+        if (Array.isArray(data)) {
+            try {
+                const compact = data.map(item => {
+                    const copy = { ...item };
+                    if (typeof copy.mediaSource === 'string' && copy.mediaSource.startsWith('data:') && copy.mediaSource.length > 250000) {
+                        copy.mediaSource = '';
+                    }
+                    if (Array.isArray(copy.mediaSources)) {
+                        copy.mediaSources = copy.mediaSources.filter(s => !(typeof s === 'string' && s.startsWith('data:') && s.length > 250000));
+                    }
+                    return copy;
+                });
+                localStorage.setItem(key, JSON.stringify(compact));
+            } catch (e2) {}
+        }
+    }
+}
+
+function readOfflineCache(key) {
+    try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+        return null;
+    }
+}
+
+function updateOfflineIndicator() {
+    const pill = document.getElementById('offlineStatusPill');
+    if (!pill) return;
+    const showOffline = Boolean(window._auroraDemoOffline) || !navigator.onLine;
+    pill.style.display = showOffline ? 'inline-flex' : 'none';
+}
+
+function loadOfflineFallbackIfNeeded() {
+    if (!hasReceivedLiveSettings) {
+        const cachedSettings = readOfflineCache('stc_offline_settings');
+        if (cachedSettings) {
+            console.log('📡 Offline cache: Restored settings from localStorage');
+            currentSettings = cachedSettings;
+            applySettings(cachedSettings);
+        }
+    }
+    if (!hasReceivedLiveAnnouncements) {
+        const cachedList = readOfflineCache('stc_offline_announcements');
+        if (Array.isArray(cachedList) && cachedList.length > 0) {
+            console.log(`📡 Offline cache: Restored ${cachedList.length} announcements from localStorage`);
+            allAnnouncements = cachedList;
+            slides = getActiveSlides(allAnnouncements);
+            if (!emergencyActive && slides.length > 0) {
+                startRotation();
+            }
+        }
+    }
+}
+
 window.onload = () => {
     console.log("Display Cloud App Starting...");
     showTickerText("⏳ Φόρτωση ενημερώσεων...", "ΕΝΗΜΕΡΩΣΗ"); // Initial debug text
 
+    // D2: Monitor online/offline status & recover automatically when connection returns
+    updateOfflineIndicator();
+    window.addEventListener('offline', () => {
+        updateOfflineIndicator();
+        loadOfflineFallbackIfNeeded();
+    });
+    window.addEventListener('online', () => {
+        updateOfflineIndicator();
+        syncGreekNetworkTime();
+        if (currentSettings && currentSettings.weatherCity) {
+            updateWeather(currentSettings.weatherCity);
+        }
+    });
+
+    // If booting offline or Firestore takes >4.5s, seamlessly start from local cache
+    if (!navigator.onLine) {
+        loadOfflineFallbackIfNeeded();
+    } else {
+        setTimeout(() => {
+            if (!hasReceivedLiveAnnouncements || !hasReceivedLiveSettings) {
+                loadOfflineFallbackIfNeeded();
+            }
+        }, 4500);
+    }
+
     // 1. Settings Listener
     onSnapshot(doc(db, "settings", "schoolConfig"), (docSnap) => {
         if (docSnap.exists()) {
+            hasReceivedLiveSettings = true;
             const data = docSnap.data();
             currentSettings = data;
+            saveOfflineCache('stc_offline_settings', data);
             applySettings(data);
 
             if (data.emergency && data.emergency.enabled) {
@@ -1507,6 +1610,7 @@ window.onload = () => {
     // 2. Announcements Listener
     const q = query(collection(db, "announcements"));
     onSnapshot(q, (snapshot) => {
+        hasReceivedLiveAnnouncements = true;
         allAnnouncements = [];
         snapshot.forEach(doc => {
             const d = doc.data();
@@ -1525,6 +1629,7 @@ window.onload = () => {
             return (b.createdAt || '') > (a.createdAt || '') ? 1 : -1;
         });
 
+        saveOfflineCache('stc_offline_announcements', allAnnouncements);
         cleanupExpiredAnnouncementsFromDisplay(allAnnouncements);
 
         slides = getActiveSlides(allAnnouncements);
@@ -1566,24 +1671,137 @@ window.onload = () => {
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         if (audioCtx.state === 'suspended') audioCtx.resume();
     });
+
+    // B3: Start Screen Health Heartbeat & Remote Control Listener
+    initScreenTelemetryAndRemote();
 };
 
-// Schedule Data
-const schoolSchedule = [
-    { name: "1η Ώρα", type: "lesson", start: "08:00", end: "08:45" },
-    { name: "1ο Διάλειμμα", type: "break", start: "08:45", end: "08:50" },
-    { name: "2η Ώρα", type: "lesson", start: "08:50", end: "09:35" },
-    { name: "2ο Διάλειμμα", type: "break", start: "09:35", end: "09:45" },
-    { name: "3η Ώρα", type: "lesson", start: "09:45", end: "10:30" },
-    { name: "3ο Διάλειμμα", type: "break", start: "10:30", end: "10:40" },
-    { name: "4η Ώρα", type: "lesson", start: "10:40", end: "11:25" },
-    { name: "4ο Διάλειμμα", type: "break", start: "11:25", end: "11:35" },
-    { name: "5η Ώρα", type: "lesson", start: "11:35", end: "12:20" },
-    { name: "5ο Διάλειμμα", type: "break", start: "12:20", end: "12:25" },
-    { name: "6η Ώρα", type: "lesson", start: "12:25", end: "13:10" },
-    { name: "6ο Διάλειμμα", type: "break", start: "13:10", end: "13:15" },
-    { name: "7η Ώρα", type: "lesson", start: "13:15", end: "13:55" }
-];
+// B2: Configurable Bell Schedule Presets (default = standard 7-period Greek Gymnasium)
+const BELL_SCHEDULE_PRESETS = {
+    normal: [
+        { name: "1η Ώρα", type: "lesson", start: "08:00", end: "08:45" },
+        { name: "1ο Διάλειμμα", type: "break", start: "08:45", end: "08:50" },
+        { name: "2η Ώρα", type: "lesson", start: "08:50", end: "09:35" },
+        { name: "2ο Διάλειμμα", type: "break", start: "09:35", end: "09:45" },
+        { name: "3η Ώρα", type: "lesson", start: "09:45", end: "10:30" },
+        { name: "3ο Διάλειμμα", type: "break", start: "10:30", end: "10:40" },
+        { name: "4η Ώρα", type: "lesson", start: "10:40", end: "11:25" },
+        { name: "4ο Διάλειμμα", type: "break", start: "11:25", end: "11:35" },
+        { name: "5η Ώρα", type: "lesson", start: "11:35", end: "12:20" },
+        { name: "5ο Διάλειμμα", type: "break", start: "12:20", end: "12:25" },
+        { name: "6η Ώρα", type: "lesson", start: "12:25", end: "13:10" },
+        { name: "6ο Διάλειμμα", type: "break", start: "13:10", end: "13:15" },
+        { name: "7η Ώρα", type: "lesson", start: "13:15", end: "13:55" }
+    ],
+    short40: [
+        { name: "1η Ώρα", type: "lesson", start: "08:00", end: "08:40" },
+        { name: "1ο Διάλειμμα", type: "break", start: "08:40", end: "08:45" },
+        { name: "2η Ώρα", type: "lesson", start: "08:45", end: "09:25" },
+        { name: "2ο Διάλειμμα", type: "break", start: "09:25", end: "09:35" },
+        { name: "3η Ώρα", type: "lesson", start: "09:35", end: "10:15" },
+        { name: "3ο Διάλειμμα", type: "break", start: "10:15", end: "10:25" },
+        { name: "4η Ώρα", type: "lesson", start: "10:25", end: "11:05" },
+        { name: "4ο Διάλειμμα", type: "break", start: "11:05", end: "11:15" },
+        { name: "5η Ώρα", type: "lesson", start: "11:15", end: "11:55" },
+        { name: "5ο Διάλειμμα", type: "break", start: "11:55", end: "12:00" },
+        { name: "6η Ώρα", type: "lesson", start: "12:00", end: "12:35" },
+        { name: "6ο Διάλειμμα", type: "break", start: "12:35", end: "12:40" },
+        { name: "7η Ώρα", type: "lesson", start: "12:40", end: "13:15" }
+    ],
+    short35: [
+        { name: "1η Ώρα", type: "lesson", start: "08:00", end: "08:35" },
+        { name: "1ο Διάλειμμα", type: "break", start: "08:35", end: "08:40" },
+        { name: "2η Ώρα", type: "lesson", start: "08:40", end: "09:15" },
+        { name: "2ο Διάλειμμα", type: "break", start: "09:15", end: "09:25" },
+        { name: "3η Ώρα", type: "lesson", start: "09:25", end: "10:00" },
+        { name: "3ο Διάλειμμα", type: "break", start: "10:00", end: "10:10" },
+        { name: "4η Ώρα", type: "lesson", start: "10:10", end: "10:45" },
+        { name: "4ο Διάλειμμα", type: "break", start: "10:45", end: "10:55" },
+        { name: "5η Ώρα", type: "lesson", start: "10:55", end: "11:30" },
+        { name: "5ο Διάλειμμα", type: "break", start: "11:30", end: "11:35" },
+        { name: "6η Ώρα", type: "lesson", start: "11:35", end: "12:05" },
+        { name: "6ο Διάλειμμα", type: "break", start: "12:05", end: "12:10" },
+        { name: "7η Ώρα", type: "lesson", start: "12:10", end: "12:35" }
+    ],
+    exams: [
+        { name: "Προσέλευση", type: "break", start: "08:15", end: "08:30" },
+        { name: "1η Εξέταση", type: "lesson", start: "08:30", end: "10:30" },
+        { name: "Διάλειμμα", type: "break", start: "10:30", end: "10:45" },
+        { name: "2η Εξέταση", type: "lesson", start: "10:45", end: "12:45" }
+    ]
+};
+
+let schoolSchedule = BELL_SCHEDULE_PRESETS.normal.map(s => ({ ...s }));
+let activeBellPreset = 'normal';
+let lastActiveBellSlotKey = null;
+let bellSlotInitialized = false;
+
+function getBellScheduleRange() {
+    if (!schoolSchedule || schoolSchedule.length === 0) return { firstStart: '08:00', lastEnd: '13:55' };
+    return {
+        firstStart: schoolSchedule[0].start || '08:00',
+        lastEnd: schoolSchedule[schoolSchedule.length - 1].end || '13:55'
+    };
+}
+
+function getBellPresetBadgeLabel() {
+    const labels = {
+        normal: 'Ωρολόγιο Πρόγραμμα',
+        short40: 'Μειωμένο Ωράριο (40\')',
+        short35: 'Μειωμένο Ωράριο (35\')',
+        exams: 'Πρόγραμμα Εξετάσεων',
+        custom: 'Ειδικό Ωράριο'
+    };
+    return labels[activeBellPreset] || 'Ωρολόγιο Πρόγραμμα';
+}
+
+function applyBellScheduleSettings(s) {
+    const preset = (s && s.bellSchedulePreset) ? s.bellSchedulePreset : 'normal';
+    activeBellPreset = preset;
+    if (s && Array.isArray(s.bellScheduleSlots) && s.bellScheduleSlots.length > 0) {
+        schoolSchedule = s.bellScheduleSlots
+            .filter(x => x && x.name && x.start && x.end)
+            .map(x => ({ name: x.name, type: x.type === 'break' ? 'break' : 'lesson', start: x.start, end: x.end }));
+    } else if (BELL_SCHEDULE_PRESETS[preset]) {
+        schoolSchedule = BELL_SCHEDULE_PRESETS[preset].map(x => ({ ...x }));
+    } else {
+        schoolSchedule = BELL_SCHEDULE_PRESETS.normal.map(x => ({ ...x }));
+    }
+
+    // Keep SCHOOL_PERIOD_END_TIMES synced with active lesson slots
+    const lessons = schoolSchedule.filter(x => x.type === 'lesson');
+    lessons.forEach((slot, idx) => {
+        SCHOOL_PERIOD_END_TIMES[idx + 1] = slot.end;
+    });
+
+    updateScheduleStatus();
+}
+
+function playBellChime() {
+    if (IS_MINI_PREVIEW || emergencyActive || !currentSettings.bellChimeEnabled) return;
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!audioCtx) audioCtx = new AudioCtx();
+        if (audioCtx.state === 'suspended') {
+            audioCtx.resume().catch(() => {});
+        }
+        const now = audioCtx.currentTime;
+        [523.25, 659.25].forEach((freq, i) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + i * 0.24);
+            gain.gain.setValueAtTime(0.001, now + i * 0.24);
+            gain.gain.exponentialRampToValueAtTime(0.18, now + i * 0.24 + 0.04);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.24 + 0.65);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now + i * 0.24);
+            osc.stop(now + i * 0.24 + 0.7);
+        });
+    } catch (e) {}
+}
 
 function updateScheduleStatus() {
     try {
@@ -1603,6 +1821,9 @@ function updateScheduleStatus() {
         const currentSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
         const dayOfWeek = now.getDay();
         const isWeekend = (dayOfWeek === 0 || dayOfWeek === 6);
+        const { firstStart, lastEnd } = getBellScheduleRange();
+        const [fH, fM] = firstStart.split(':').map(Number);
+        const firstStartMin = (!isNaN(fH) && !isNaN(fM)) ? (fH * 60 + fM) : 480;
 
         let activeSlot = null;
         let nextSlot = null;
@@ -1623,6 +1844,14 @@ function updateScheduleStatus() {
                 }
             }
         }
+
+        // Trigger gentle chime when transitioning between slots (after initial load)
+        const slotKey = activeSlot ? `${activeSlot.name}@${activeSlot.start}` : 'idle';
+        if (bellSlotInitialized && slotKey !== lastActiveBellSlotKey && slotKey !== 'idle') {
+            playBellChime();
+        }
+        lastActiveBellSlotKey = slotKey;
+        bellSlotInitialized = true;
 
         let line1 = '';
         let line2 = '';
@@ -1653,14 +1882,15 @@ function updateScheduleStatus() {
                     line2 = `⏳ Λήξη σε ${remaining} ${minWord}`;
                 }
             }
-        } else if (!isWeekend && currentTime >= 420 && currentTime < 480) {
-            const remaining = 480 - currentTime;
-            pct = Math.min(99, Math.max(5, Math.round(((currentTime - 420) / 60) * 100)));
-            line1 = `🌅 Πρωινή Προσέλευση (07:00 - 08:00)`;
-            line2 = `⏳ Έναρξη 1ης Διδακτικής Ώρας σε ${remaining} ${remaining === 1 ? 'λεπτό' : 'λεπτά'}`;
+        } else if (!isWeekend && currentTime >= (firstStartMin - 60) && currentTime < firstStartMin) {
+            const remaining = firstStartMin - currentTime;
+            pct = Math.min(99, Math.max(5, Math.round(((currentTime - (firstStartMin - 60)) / 60) * 100)));
+            const firstSlotName = (schoolSchedule[0] && schoolSchedule[0].name) ? schoolSchedule[0].name : '1ης Διδακτικής Ώρας';
+            line1 = `🌅 Πρωινή Προσέλευση (έως ${firstStart})`;
+            line2 = `⏳ Έναρξη ${firstSlotName} σε ${remaining} ${remaining === 1 ? 'λεπτό' : 'λεπτά'}`;
         } else {
-            line1 = `🔔 Ωρολόγιο Πρόγραμμα (08:00 - 13:55)`;
-            line2 = `⏳ Εκτός Διδακτικού Ωραρίου • Έναρξη: 08:00`;
+            line1 = `🔔 ${getBellPresetBadgeLabel()} (${firstStart} - ${lastEnd})`;
+            line2 = `⏳ Εκτός Διδακτικού Ωραρίου • Έναρξη: ${firstStart}`;
             pct = 100;
         }
 
@@ -1680,12 +1910,158 @@ function updateScheduleStatus() {
             displayEl.innerHTML = newHtml;
         }
 
+        // A3: Break-Ending Banner & Out-of-Hours Ambient Mode
+        updateBreakEndingBanner(activeSlot, nextSlot, currentSec, isWeekend);
+        updateAmbientMode(now, currentTime, isWeekend);
+
     } catch (e) {
         console.error("Schedule Error", e);
     }
 }
 
+function updateBreakEndingBanner(activeSlot, nextSlot, currentSec, isWeekend) {
+    const bannerEl = document.getElementById('breakEndingBanner');
+    if (!bannerEl) return;
+
+    const ambientEl = document.getElementById('ambientOverlay');
+    const ambientVisible = ambientEl && ambientEl.style.display === 'flex';
+    const breakAlertAllowed = currentSettings.breakAlertEnabled !== false;
+
+    if (emergencyActive || ambientVisible) {
+        bannerEl.style.display = 'none';
+        return;
+    }
+
+    if (window._auroraDemoBreakBanner) {
+        const titleEl = document.getElementById('breakEndingTitle');
+        const subEl = document.getElementById('breakEndingSub');
+        const timerEl = document.getElementById('breakEndingTimer');
+        if (titleEl) titleEl.textContent = 'ΤΟ ΔΙΑΛΕΙΜΜΑ ΛΗΓΕΙ ΣΕ ΛΙΓΟ';
+        if (subEl) subEl.textContent = 'Παρακαλούνται οι μαθητές να επιστρέψουν στις αίθουσες • Ακολουθεί 4η Ώρα (10:40)';
+        if (timerEl) timerEl.textContent = '01:45';
+        bannerEl.style.display = 'flex';
+        return;
+    }
+
+    if (!breakAlertAllowed || isWeekend || !activeSlot || activeSlot.type !== 'break' || !nextSlot || nextSlot.type !== 'lesson') {
+        bannerEl.style.display = 'none';
+        return;
+    }
+
+    const remSec = (activeSlot.endTotal * 60) - currentSec;
+    if (remSec > 0 && remSec <= 120) {
+        const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
+        const ss = String(remSec % 60).padStart(2, '0');
+        const titleEl = document.getElementById('breakEndingTitle');
+        const subEl = document.getElementById('breakEndingSub');
+        const timerEl = document.getElementById('breakEndingTimer');
+        if (titleEl) titleEl.textContent = 'ΤΟ ΔΙΑΛΕΙΜΜΑ ΛΗΓΕΙ ΣΕ ΛΙΓΟ';
+        if (subEl) subEl.textContent = `Παρακαλούνται οι μαθητές να επιστρέψουν στις αίθουσες • Ακολουθεί ${nextSlot.name} (${nextSlot.start})`;
+        if (timerEl) timerEl.textContent = `${mm}:${ss}`;
+        bannerEl.style.display = 'flex';
+    } else {
+        bannerEl.style.display = 'none';
+    }
+}
+
+let isAmbientCurrentlyActive = false;
+
+function updateAmbientMode(now, currentTime, isWeekend) {
+    const ambientEl = document.getElementById('ambientOverlay');
+    if (!ambientEl) return;
+
+    if (emergencyActive) {
+        if (isAmbientCurrentlyActive) {
+            isAmbientCurrentlyActive = false;
+            ambientEl.style.display = 'none';
+        }
+        return;
+    }
+
+    const enabled = Boolean(currentSettings.ambientModeEnabled);
+    const startStr = currentSettings.ambientStartTime || '14:30';
+    const [aH, aM] = startStr.split(':').map(n => parseInt(n, 10));
+    const ambientStartMin = (!isNaN(aH) && !isNaN(aM)) ? (aH * 60 + aM) : 870; // default 14:30
+
+    const isOutOfHours = isWeekend || currentTime >= ambientStartMin || currentTime < 420; // before 07:00
+    const shouldShow = Boolean(window._auroraDemoAmbient) || (enabled && isOutOfHours);
+
+    if (!shouldShow) {
+        if (isAmbientCurrentlyActive) {
+            isAmbientCurrentlyActive = false;
+            ambientEl.style.display = 'none';
+        }
+        return;
+    }
+
+    // Update Ambient Mode content cleanly
+    const hStr = String(now.getHours()).padStart(2, '0');
+    const mStr = String(now.getMinutes()).padStart(2, '0');
+    const days = ['Κυριακή', 'Δευτέρα', 'Τρίτη', 'Τετάρτη', 'Πέμπτη', 'Παρασκευή', 'Σάββατο'];
+    const months = ['Ιανουαρίου', 'Φεβρουαρίου', 'Μαρτίου', 'Απριλίου', 'Μαΐου', 'Ιουνίου', 'Ιουλίου', 'Αυγούστου', 'Σεπτεμβρίου', 'Οκτωβρίου', 'Νοεμβρίου', 'Δεκεμβρίου'];
+
+    const clockEl = document.getElementById('ambientClock');
+    const dateEl = document.getElementById('ambientDate');
+    const schoolEl = document.getElementById('ambientSchoolLabel');
+    const weatherMainEl = document.getElementById('ambientWeather');
+    const weatherSubEl = document.getElementById('ambientWeatherSub');
+    const nextEl = document.getElementById('ambientNextSchool');
+    const sumEl = document.getElementById('ambientSummary');
+
+    if (clockEl) clockEl.textContent = `${hStr}:${mStr}`;
+    if (dateEl) dateEl.textContent = `${days[now.getDay()]}, ${now.getDate()} ${months[now.getMonth()]}`;
+    if (schoolEl) {
+        const sName = (currentSettings.schoolName || '1ο ΠΡΟΤΥΠΟ ΓΥΜΝΑΣΙΟ ΜΥΤΙΛΗΝΗΣ').trim().toUpperCase();
+        schoolEl.textContent = `${sName} • ΕΚΤΟΣ ΔΙΔΑΚΤΙΚΟΥ ΩΡΑΡΙΟΥ`;
+    }
+    const headerWeather = document.getElementById('weather');
+    if (weatherMainEl && headerWeather && headerWeather.textContent.trim()) {
+        weatherMainEl.innerHTML = headerWeather.innerHTML;
+    }
+    if (weatherSubEl) {
+        weatherSubEl.textContent = currentSettings.weatherCity ? `Ζωντανή πρόγνωση • ${currentSettings.weatherCity}` : 'Ζωντανή πρόγνωση';
+    }
+    if (nextEl) {
+        const { firstStart } = getBellScheduleRange();
+        const dow = now.getDay();
+        if (dow === 5 && currentTime >= 840) nextEl.textContent = `Επόμενο μάθημα: Δευτέρα ${firstStart}`;
+        else if (dow === 6 || dow === 0) nextEl.textContent = `Επόμενο μάθημα: Δευτέρα ${firstStart}`;
+        else if (currentTime < 480) nextEl.textContent = `Έναρξη μαθημάτων σήμερα στις ${firstStart}`;
+        else nextEl.textContent = `Επόμενο μάθημα: Αύριο στις ${firstStart}`;
+    }
+    if (sumEl) {
+        const { firstStart, lastEnd } = getBellScheduleRange();
+        const activeCount = Array.isArray(slides) ? slides.length : 0;
+        const label = getBellPresetBadgeLabel();
+        sumEl.textContent = activeCount > 0
+            ? `${label} (${firstStart} – ${lastEnd}) • ${activeCount} ενεργές ανακοινώσεις`
+            : `${label} (${firstStart} – ${lastEnd})`;
+    }
+
+    if (!isAmbientCurrentlyActive) {
+        isAmbientCurrentlyActive = true;
+        ambientEl.style.display = 'flex';
+        const breakEl = document.getElementById('breakEndingBanner');
+        if (breakEl) breakEl.style.display = 'none';
+    }
+}
+
+// Auto-display Santa Hat on top-left corner of school logo every year from Dec 5 through Jan 1
+function updateSeasonalSantaHat() {
+    const hatEl = document.getElementById('santaHatOverlay');
+    if (!hatEl) return;
+    const now = getGreekNow();
+    const month = now.getMonth() + 1; // 1..12
+    const day = now.getDate();        // 1..31
+    const isSantaSeason = (month === 12 && day >= 5) || (month === 1 && day === 1);
+    const desired = isSantaSeason ? 'block' : 'none';
+    if (hatEl.style.display !== desired) {
+        hatEl.style.display = desired;
+    }
+}
+
 function updateClock() {
+    updateSeasonalSantaHat();
     if (window._auroraDemoClock) {
         const clockEl = document.getElementById('clock');
         const dateEl = document.getElementById('date');
@@ -1739,6 +2115,9 @@ function applySettings(s) {
     }
     if (s.logo) document.getElementById('schoolLogo').src = s.logo;
 
+    // B2: Apply configurable Bell Schedule & Presets
+    applyBellScheduleSettings(s);
+
     // Weather
     if (s.weatherCity) {
         updateWeather(s.weatherCity); // Initial Call
@@ -1791,34 +2170,38 @@ function applySettings(s) {
     }
 }
 
+const weatherGeoCache = {};
+
 async function updateWeather(city) {
     if (!city) return;
     const weatherEl = document.getElementById('weather');
-
-    // Check if we have cached coordinates to avoid excessive geocoding calls
-    // For simplicity in this version, we will fetch every time or rely on browser caching of the fetch request
+    if (!weatherEl) return;
 
     try {
-        console.log(`Fetching weather for: ${city}`);
+        const cacheKey = city.trim().toLowerCase();
+        let location = weatherGeoCache[cacheKey];
 
-        // 1. Geocoding: Get Lat/Lon for the city
-        // We add 'Greece' to context if possible, but searching by name usually works fine
-        const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=el&format=json`;
-        const geoRes = await fetch(geoUrl);
-        const geoData = await geoRes.json();
+        if (!location) {
+            console.log(`Fetching weather for: ${city}`);
+            // 1. Geocoding: Get Lat/Lon for the city
+            const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=el&format=json`;
+            const geoRes = await fetch(geoUrl);
+            const geoData = await geoRes.json();
 
-        if (!geoData.results || geoData.results.length === 0) {
-            console.warn("Weather: City not found");
-            weatherEl.innerHTML = `⚠️ ${city} ?`;
-            return;
+            if (!geoData.results || geoData.results.length === 0) {
+                console.warn("Weather: City not found");
+                weatherEl.innerHTML = `⚠️ ${city} ?`;
+                return;
+            }
+
+            location = geoData.results[0];
+            weatherGeoCache[cacheKey] = location;
         }
 
-        const location = geoData.results[0];
         const { latitude, longitude, name } = location;
 
-        // 2. Weather: Get current weather
-        // Add timestamp to prevent caching
-        const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true&_t=${Date.now()}`;
+        // 2. Weather: Current temperature + daily min/max (single request)
+        const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true&daily=temperature_2m_max,temperature_2m_min&timezone=Europe%2FAthens&forecast_days=1&_t=${Date.now()}`;
         const weatherRes = await fetch(weatherUrl);
         const weatherData = await weatherRes.json();
 
@@ -1827,8 +2210,17 @@ async function updateWeather(city) {
             const wmoCode = weatherData.current_weather.weathercode;
             const weatherInfo = getWeatherDescription(wmoCode);
 
+            let rangeHtml = '';
+            const minArr = weatherData.daily && weatherData.daily.temperature_2m_min;
+            const maxArr = weatherData.daily && weatherData.daily.temperature_2m_max;
+            if (Array.isArray(minArr) && Array.isArray(maxArr) && typeof minArr[0] === 'number' && typeof maxArr[0] === 'number') {
+                const tMin = Math.round(minArr[0]);
+                const tMax = Math.round(maxArr[0]);
+                rangeHtml = ` <span class="aurora-weather-range">(${tMin}°–${tMax}°)</span>`;
+            }
+
             if (!window._auroraDemoWeather) {
-                weatherEl.innerHTML = `${name} ${temp}°C ${weatherInfo.icon}`;
+                weatherEl.innerHTML = `${name} ${temp}°C ${weatherInfo.icon}${rangeHtml}`;
             }
         }
     } catch (error) {
@@ -1871,6 +2263,12 @@ function getWeatherDescription(code) {
 function activateEmergency(msg) {
     emergencyActive = true;
     if (timer) clearTimeout(timer);
+    hideSlideProgressHud();
+    const breakEl = document.getElementById('breakEndingBanner');
+    if (breakEl) breakEl.style.display = 'none';
+    const ambientEl = document.getElementById('ambientOverlay');
+    if (ambientEl) ambientEl.style.display = 'none';
+    isAmbientCurrentlyActive = false;
 
     const container = document.getElementById('slideContainer');
     releaseSlideVideos(container);
@@ -1890,7 +2288,7 @@ function activateEmergency(msg) {
 }
 
 function playSirenLoop() {
-    if (!emergencyActive) return;
+    if (IS_MINI_PREVIEW || !emergencyActive) return;
     if (audioCtx) {
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
@@ -1910,6 +2308,118 @@ function playSirenLoop() {
     setTimeout(playSirenLoop, 3000);
 }
 
+let slideNextUpTimer = null;
+
+function getFriendlySlideTitle(slide) {
+    if (!slide) return '';
+    if (slide.mediaType === 'schedule_change' || slide.isScheduleChange) {
+        const sec = normalizeScheduleSectionName(slide);
+        return sec ? `Αλλαγή Προγράμματος (${sec})` : 'Αλλαγή Προγράμματος';
+    }
+    const rawTitle = (slide.title || '').replace(/<[^>]*>/g, '').trim();
+    const looksLikeFile = /\.(mp4|webm|mov|pdf|jpe?g|png|webp|gif)$/i.test(rawTitle);
+    if (rawTitle && !looksLikeFile) return rawTitle;
+    const typeFallbacks = {
+        video: '🎬 Βίντεο',
+        youtube: '📺 YouTube Βίντεο',
+        image: '🖼️ Φωτογραφία',
+        live_image: '📷 Ζωντανή Εικόνα',
+        pdf: '📄 Έγγραφο PDF',
+        schedule: '📋 Πρόγραμμα',
+        exam_calendar: '📅 Πρόγραμμα Διαγωνισμάτων',
+        duty_roster: '🛡️ Πρόγραμμα Εφημεριών',
+        countdown: '⏱️ Αντίστροφη Μέτρηση',
+        website: '🌐 Ιστοσελίδα',
+        google_slides: '📤 Παρουσίαση'
+    };
+    return typeFallbacks[slide.mediaType] || '📢 Ανακοίνωση';
+}
+
+function hideSlideProgressHud() {
+    if (slideNextUpTimer) {
+        clearTimeout(slideNextUpTimer);
+        slideNextUpTimer = null;
+    }
+    const hud = document.getElementById('slideHudPill');
+    const track = document.getElementById('slideProgressTrack');
+    const nextEl = document.getElementById('slideHudNext');
+    if (hud) hud.style.display = 'none';
+    if (track) track.style.display = 'none';
+    if (nextEl) nextEl.classList.remove('visible');
+}
+
+let remotePinned = false;
+
+function updateSlideProgressHud(index, slideList, durationMs) {
+    if (slideNextUpTimer) {
+        clearTimeout(slideNextUpTimer);
+        slideNextUpTimer = null;
+    }
+    const hud = document.getElementById('slideHudPill');
+    const counterEl = document.getElementById('slideHudCounter');
+    const nextEl = document.getElementById('slideHudNext');
+    const track = document.getElementById('slideProgressTrack');
+    const fill = document.getElementById('slideProgressFill');
+
+    if (!slideList || slideList.length === 0 || emergencyActive) {
+        hideSlideProgressHud();
+        return;
+    }
+
+    if (slideList.length <= 1 && !remotePinned) {
+        hideSlideProgressHud();
+        return;
+    }
+
+    const curSlide = slideList[index];
+    const isFullscreenVideo = curSlide && (curSlide.layout || 'fullscreen') === 'fullscreen' && curSlide.mediaType === 'video';
+
+    if (counterEl) {
+        counterEl.textContent = remotePinned
+            ? `${index + 1} / ${slideList.length} • 📌 Κλειδωμένο`
+            : `${index + 1} / ${slideList.length}`;
+    }
+
+    if (hud) {
+        hud.style.display = isFullscreenVideo ? 'none' : 'inline-flex';
+    }
+
+    if (nextEl) {
+        nextEl.classList.remove('visible');
+        if (!remotePinned && slideList.length > 1) {
+            const nextSlide = slideList[(index + 1) % slideList.length];
+            const nextTitle = getFriendlySlideTitle(nextSlide);
+            nextEl.textContent = nextTitle ? `Ακολουθεί: ${nextTitle}` : '';
+            if (nextTitle && !isFullscreenVideo) {
+                const revealWindow = Math.min(4000, Math.round(durationMs * 0.4));
+                const revealDelay = Math.max(250, durationMs - revealWindow);
+                slideNextUpTimer = setTimeout(() => {
+                    if (!emergencyActive && !remotePinned && nextEl) {
+                        nextEl.classList.add('visible');
+                    }
+                }, revealDelay);
+            }
+        } else {
+            nextEl.textContent = '';
+        }
+    }
+
+    if (track && fill) {
+        if (isFullscreenVideo || remotePinned) {
+            track.style.display = 'none';
+            fill.style.transition = 'none';
+            fill.style.width = '0%';
+        } else {
+            track.style.display = 'block';
+            fill.style.transition = 'none';
+            fill.style.width = '0%';
+            void fill.offsetWidth; // Force reflow so CSS transition restarts cleanly
+            fill.style.transition = `width ${Math.max(500, durationMs)}ms linear`;
+            fill.style.width = '100%';
+        }
+    }
+}
+
 function startRotation() {
     if (emergencyActive) return;
     if (timer) clearTimeout(timer); // Clear previous
@@ -1918,8 +2428,12 @@ function startRotation() {
     // Re-filter slides in case time-based constraints changed
     slides = getActiveSlides(allAnnouncements);
 
-    if (slides.length === 0) return;
+    if (slides.length === 0) {
+        hideSlideProgressHud();
+        return;
+    }
     if (currentIndex >= slides.length) currentIndex = 0;
+    if (currentIndex < 0) currentIndex = slides.length - 1;
 
     const item = slides[currentIndex];
     syncTickerWithCurrentSlide(item);
@@ -1939,10 +2453,14 @@ function startRotation() {
         }
     }
 
-    timer = setTimeout(() => {
-        currentIndex++;
-        startRotation();
-    }, duration);
+    updateSlideProgressHud(currentIndex, slides, duration);
+
+    if (!remotePinned) {
+        timer = setTimeout(() => {
+            currentIndex++;
+            startRotation();
+        }, duration);
+    }
 }
 
 let slideMediaInterval = null;
@@ -2243,20 +2761,91 @@ function renderMediaBlock(item, containerId) {
             const h = `calc((100vh - 190px) / ${scale})`;
             scaleStyle = `width: ${w}% !important; height: ${h} !important; transform: scale(${scale}) !important; transform-origin: 0 0 !important;`;
         }
-        const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(item.mediaSource)}`;
+        const showQr = item.showWebsiteQr !== false;
+        const qrHtml = showQr ? `
+                <div class="qr-box">
+                    <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(item.mediaSource)}" alt="Scan QR">
+                    <div class="qr-label">SCAN ME</div>
+                </div>` : '';
         return `
             <div style="position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: 1rem;">
                 <iframe src="${item.mediaSource}" class="slide-iframe framed-web" frameborder="0" style="${scaleStyle}"></iframe>
-                <div class="qr-box">
-                    <img src="${qrUrl}" alt="Scan QR">
-                    <div class="qr-label">SCAN ME</div>
-                </div>
+                ${qrHtml}
             </div>
         `;
     }
     else if (item.mediaType === 'google_slides') {
         return `
             <iframe src="${item.mediaSource}" frameborder="0" allowfullscreen="true" style="width: 100%; height: 100%; border: none; border-radius: 1rem; background: #000;"></iframe>
+        `;
+    }
+    else if (item.mediaType === 'duty_roster') {
+        let roster = { version: 2, rows: [] };
+        if (item.extraData) {
+            try { roster = JSON.parse(item.extraData); } catch (e) {}
+        }
+        const now = getGreekNow();
+        const todayDow = now.getDay(); // 1=Mon .. 5=Fri
+        const nowMin = now.getHours() * 60 + now.getMinutes();
+        const isShift1Active = todayDow >= 1 && todayDow <= 5 && nowMin >= 465 && nowMin <= 640; // 07:45 - 10:40
+        const isShift2Active = todayDow >= 1 && todayDow <= 5 && nowMin >= 680 && nowMin <= 845; // 11:20 - 14:05
+        const esc = (str) => String(str || '').trim().replace(/</g, '&lt;') || '—';
+        const defaultRows = [
+            { day: 1, name: 'Δευτέρα', s1: {}, s2: {} },
+            { day: 2, name: 'Τρίτη', s1: {}, s2: {} },
+            { day: 3, name: 'Τετάρτη', s1: {}, s2: {} },
+            { day: 4, name: 'Πέμπτη', s1: {}, s2: {} },
+            { day: 5, name: 'Παρασκευή', s1: {}, s2: {} }
+        ];
+        const rows = (roster.rows && roster.rows.length > 0) ? roster.rows : defaultRows;
+        const heading = (!item.hideTitle && item.title) ? esc(item.title) : 'Πρόγραμμα Εφημεριών';
+        return `
+            <div class="aurora-roster-wrapper">
+                <div class="aurora-roster-card">
+                    <div class="aurora-roster-header">
+                        <span class="aurora-roster-badge">🛡️ ΠΡΟΓΡΑΜΜΑ ΕΦΗΜΕΡΙΩΝ</span>
+                        <h1 class="aurora-roster-title">${heading}</h1>
+                    </div>
+                    <div class="aurora-roster-table">
+                        <div class="aurora-roster-shifts-head">
+                            <div></div>
+                            <div class="aurora-shift-banner shift-1 ${isShift1Active ? 'shift-live' : ''}">
+                                ☀️ 1η Βάρδια (Έναρξη – 10:40)${isShift1Active ? ' • ΤΩΡΑ' : ''}
+                            </div>
+                            <div class="aurora-roster-sep"></div>
+                            <div class="aurora-shift-banner shift-2 ${isShift2Active ? 'shift-live' : ''}">
+                                🌤️ 2η Βάρδια (11:20 – Λήξη)${isShift2Active ? ' • ΤΩΡΑ' : ''}
+                            </div>
+                        </div>
+                        <div class="aurora-roster-head">
+                            <div style="text-align: left;">ΗΜΕΡΑ</div>
+                            <div>Πάνω</div><div>Αυλή</div><div>Γήπεδο</div>
+                            <div class="aurora-roster-sep"></div>
+                            <div>Πάνω</div><div>Αυλή</div><div>Γήπεδο</div>
+                        </div>
+                        ${rows.map(r => {
+                            const isToday = r.day === todayDow;
+                            const s1 = r.s1 || {};
+                            const s2 = r.s2 || {};
+                            return `
+                                <div class="aurora-roster-row ${isToday ? 'is-today' : ''}">
+                                    <div class="aurora-roster-day">
+                                        ${isToday ? '<span class="aurora-roster-today-pill">▶ ΣΗΜΕΡΑ</span>' : ''}
+                                        <span>${esc(r.name)}</span>
+                                    </div>
+                                    <div class="aurora-roster-cell ${isToday && isShift1Active ? 'cell-live-shift' : ''}">${esc(s1.up)}</div>
+                                    <div class="aurora-roster-cell ${isToday && isShift1Active ? 'cell-live-shift' : ''}">${esc(s1.yard)}</div>
+                                    <div class="aurora-roster-cell ${isToday && isShift1Active ? 'cell-live-shift' : ''}">${esc(s1.field)}</div>
+                                    <div class="aurora-roster-sep"></div>
+                                    <div class="aurora-roster-cell ${isToday && isShift2Active ? 'cell-live-shift' : ''}">${esc(s2.up)}</div>
+                                    <div class="aurora-roster-cell ${isToday && isShift2Active ? 'cell-live-shift' : ''}">${esc(s2.yard)}</div>
+                                    <div class="aurora-roster-cell ${isToday && isShift2Active ? 'cell-live-shift' : ''}">${esc(s2.field)}</div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            </div>
         `;
     }
     else if (item.mediaType === 'exam_calendar') {
@@ -2474,6 +3063,13 @@ function renderSlide(item) {
                 </div>
             `;
         }
+    }
+
+    // Smooth broadcast entrance animation (fade-only for native <video> and fixed-iframe websites)
+    const activeSlideEl = container.querySelector('.slide.active');
+    if (activeSlideEl) {
+        const useFadeOnly = isNativeVideoSlide || item.mediaType === 'website';
+        activeSlideEl.classList.add(useFadeOnly ? 'slide-enter-fade-only' : 'slide-enter-anim');
     }
 
     // Automatically fit text so titles and descriptions never get clipped at the bottom
@@ -2739,12 +3335,126 @@ async function fetchAndRenderExamCalendar(slideId, apiUrl) {
 }
 
 // ===================================================
+// B3: SCREEN HEALTH HEARTBEAT & REMOTE CONTROL ENGINE
+// ===================================================
+let myScreenId = null;
+let lastHandledRemoteTs = Date.now();
+
+function getOrCreateScreenId() {
+    const params = new URLSearchParams(window.location.search);
+    const explicit = (params.get('screen') || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+    if (explicit) return 'screen_' + explicit.toLowerCase();
+    try {
+        let saved = localStorage.getItem('stc_screen_id');
+        if (!saved) {
+            saved = 'tv_' + Math.random().toString(36).slice(2, 8);
+            localStorage.setItem('stc_screen_id', saved);
+        }
+        return saved;
+    } catch (e) {
+        return 'tv_session_' + Math.random().toString(36).slice(2, 6);
+    }
+}
+
+function detectDeviceFriendlyName() {
+    const ua = navigator.userAgent || '';
+    const params = new URLSearchParams(window.location.search);
+    const explicit = (params.get('screen') || '').trim();
+    const res = `${window.screen.width}×${window.screen.height}`;
+    let kind = 'Οθόνη Browser';
+    if (/Viera|Panasonic/i.test(ua)) kind = 'Panasonic Smart TV';
+    else if (/Tizen/i.test(ua)) kind = 'Samsung Smart TV';
+    else if (/Web0S|webOS/i.test(ua)) kind = 'LG Smart TV';
+    else if (/Android TV|BRAVIA|AFT|GoogleTV|SMART-TV|SmartTV/i.test(ua)) kind = 'Android / Smart TV';
+    else if (/iPad/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) kind = 'iPad';
+    else if (/iPhone|Android/i.test(ua)) kind = 'Κινητό / Tablet';
+    else if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') kind = 'Τοπικός Υπολογιστής (Local)';
+    else kind = 'Υπολογιστής / Οθόνη';
+    return explicit ? `${explicit} (${kind})` : `${kind} (${res})`;
+}
+
+async function sendScreenHeartbeat() {
+    if (IS_MINI_PREVIEW || !myScreenId) return;
+    try {
+        const curSlide = (slides && slides.length > 0 && slides[currentIndex]) ? slides[currentIndex] : null;
+        const curTitle = emergencyActive
+            ? '🚨 ΕΚΤΑΚΤΗ ΑΝΑΓΚΗ'
+            : isAmbientCurrentlyActive
+            ? '🌙 Ambient Mode'
+            : (curSlide ? getFriendlySlideTitle(curSlide) : 'Αναμονή...');
+        const payload = {
+            id: myScreenId,
+            defaultName: detectDeviceFriendlyName(),
+            resolution: `${window.screen.width}×${window.screen.height}`,
+            version: APP_VERSION,
+            currentSlideTitle: curTitle,
+            currentSlideIndex: slides && slides.length > 0 ? (currentIndex + 1) : 0,
+            totalSlides: slides ? slides.length : 0,
+            isPinned: remotePinned,
+            lastSeenMs: Date.now(),
+            lastSeenIso: new Date().toISOString()
+        };
+        await setDoc(doc(db, 'settings', 'screensRegistry'), {
+            devices: { [myScreenId]: payload }
+        }, { merge: true });
+    } catch (e) {
+        // Offline or network hiccup: ignore silently
+    }
+}
+
+function initScreenTelemetryAndRemote() {
+    myScreenId = getOrCreateScreenId();
+    lastHandledRemoteTs = Date.now();
+
+    // Send initial heartbeat shortly after boot, then every 60s (skip inside Admin Mini-Monitor)
+    if (!IS_MINI_PREVIEW) {
+        setTimeout(sendScreenHeartbeat, 3000);
+        setInterval(() => {
+            if (!document.hidden) sendScreenHeartbeat();
+        }, 60000);
+    }
+
+    // Listen for live remote control commands from Admin
+    onSnapshot(doc(db, 'settings', 'remoteControl'), (docSnap) => {
+        if (!docSnap.exists()) return;
+        const cmd = docSnap.data();
+        if (!cmd || !cmd.ts || cmd.ts <= lastHandledRemoteTs) return;
+        if (cmd.target !== 'all' && cmd.target !== myScreenId) return;
+
+        lastHandledRemoteTs = cmd.ts;
+        console.log('📡 Remote command received:', cmd.action, cmd);
+
+        if (cmd.action === 'next') {
+            if (slides && slides.length > 0) {
+                currentIndex = (currentIndex + 1) % slides.length;
+                startRotation();
+                setTimeout(sendScreenHeartbeat, 350);
+            }
+        } else if (cmd.action === 'prev') {
+            if (slides && slides.length > 0) {
+                currentIndex = (currentIndex - 1 + slides.length) % slides.length;
+                startRotation();
+                setTimeout(sendScreenHeartbeat, 350);
+            }
+        } else if (cmd.action === 'pin') {
+            remotePinned = (cmd.pinned !== undefined) ? Boolean(cmd.pinned) : !remotePinned;
+            startRotation();
+            setTimeout(sendScreenHeartbeat, 350);
+        } else if (cmd.action === 'reload') {
+            const url = new URL(window.location.href);
+            url.searchParams.set('r', String(Date.now()));
+            window.location.replace(url.toString());
+        }
+    });
+}
+
+// ===================================================
 // AUTO-UPDATE: Screens (TVs) reload themselves when a new version is published.
 // Checks version.json every 5 minutes. If its version differs from APP_VERSION,
 // the page reloads with a cache-busting URL. A localStorage guard prevents
 // repeated reloads if version.json was updated but script files were not.
 // ===================================================
-const APP_VERSION = '2026_AURORA_V30';
+const APP_VERSION = '2026_AURORA_V42';
 
 async function checkForAppUpdate() {
     try {
@@ -2774,7 +3484,7 @@ setInterval(checkForAppUpdate, 5 * 60 * 1000);
 // Lets the user test the exact scenarios from Mockup 1 & Mockup 2
 // alongside their real live Firebase school stream!
 // ===================================================
-if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+if (!IS_MINI_PREVIEW && (location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     window.addEventListener('DOMContentLoaded', () => {
         const bar = document.createElement('div');
         bar.id = 'auroraLocalTestBar';
@@ -2785,6 +3495,9 @@ if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
             <button type="button" data-demo="after_hour3" class="aurora-demo-btn">🕚 Μετά την 3η Ώρα (10:45 • Διαγράφεται η 3η από Β3!)</button>
             <button type="button" data-demo="mockup2" class="aurora-demo-btn">🚨 Δείγμα 2 (Κάρτα Αλλαγής → RSS κάτω)</button>
             <button type="button" data-demo="mockup1" class="aurora-demo-btn">🏰 Δείγμα 1 (Κανονική → Αλλαγές κάτω)</button>
+            <button type="button" data-demo="break2m" class="aurora-demo-btn">🔔 Διάλειμμα 2'</button>
+            <button type="button" data-demo="ambient" class="aurora-demo-btn">🌙 Ambient</button>
+            <button type="button" data-demo="offline" class="aurora-demo-btn">📡 Offline</button>
             <button type="button" id="closeAuroraTestBar" title="Απόκρυψη μπάρας δοκιμής" style="background:transparent;border:none;color:#94a3b8;cursor:pointer;font-size:1rem;padding:0 6px;">✕</button>
         `;
         document.body.appendChild(bar);
@@ -2818,6 +3531,10 @@ if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
                 const mode = btn.getAttribute('data-demo');
 
                 if (mode === 'live') {
+                    window._auroraDemoOffline = false;
+                    updateOfflineIndicator();
+                    window._auroraDemoBreakBanner = false;
+                    window._auroraDemoAmbient = false;
                     window._auroraSimulateSchoolHours = false;
                     window._auroraSimulatedHHMM = null;
                     window._auroraDemoScheduleItems = null;
@@ -2828,6 +3545,17 @@ if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
                     if (currentSettings && currentSettings.weatherCity) updateWeather(currentSettings.weatherCity);
                     currentIndex = 0;
                     startRotation();
+                } else if (mode === 'break2m') {
+                    window._auroraDemoAmbient = false;
+                    window._auroraDemoBreakBanner = !window._auroraDemoBreakBanner;
+                    updateClock();
+                } else if (mode === 'ambient') {
+                    window._auroraDemoBreakBanner = false;
+                    window._auroraDemoAmbient = !window._auroraDemoAmbient;
+                    updateClock();
+                } else if (mode === 'offline') {
+                    window._auroraDemoOffline = !window._auroraDemoOffline;
+                    updateOfflineIndicator();
                 } else if (mode === 'rotation') {
                     window._auroraSimulateSchoolHours = true;
                     window._auroraSimulatedHHMM = '09:50';

@@ -5,7 +5,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>School Telematics - Οθόνη Προβολής</title>
-    <link rel="stylesheet" href="style.css?v=2026_AURORA_V30">
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#040b1e">
+    <link rel="stylesheet" href="style.css?v=2026_AURORA_V42">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
@@ -22,6 +24,7 @@
             <div class="header-left">
                 <div class="aurora-logo-badge">
                     <img id="schoolLogo" src="logo.png" alt="School Logo" class="logo">
+                    <img id="santaHatOverlay" src="santa-hat.png" alt="" class="santa-hat-overlay" aria-hidden="true" style="display: none;">
                 </div>
                 <div id="schoolNameDisplay" class="aurora-school-title">
                     <span class="school-title-line1">1ο ΠΡΟΤΥΠΟ ΓΥΜΝΑΣΙΟ</span>
@@ -46,10 +49,57 @@
         <!-- Banner Container -->
         <div id="bannerContainer" class="banner-container" style="display: none;"></div>
 
+        <!-- D2: Offline Mode Status Pill (shown automatically if school internet drops) -->
+        <div id="offlineStatusPill" class="offline-status-pill" style="display: none;" role="status" aria-live="polite">
+            <span>📡</span> Λειτουργία Offline — Προβολή από τοπική μνήμη
+        </div>
+
+        <!-- A3: Break-Ending Notification Banner (last 2 minutes before lesson bell) -->
+        <div id="breakEndingBanner" class="break-ending-banner" style="display: none;" aria-live="polite">
+            <div class="break-ending-left">
+                <span class="break-ending-icon">🔔</span>
+                <div>
+                    <div id="breakEndingTitle" class="break-ending-title">ΤΟ ΔΙΑΛΕΙΜΜΑ ΛΗΓΕΙ ΣΕ ΛΙΓΟ</div>
+                    <div id="breakEndingSub" class="break-ending-sub">Παρακαλούνται οι μαθητές να επιστρέψουν στις αίθουσες</div>
+                </div>
+            </div>
+            <div id="breakEndingTimer" class="break-ending-timer">02:00</div>
+        </div>
+
+        <!-- A3: Smart Ambient Mode Overlay (Out-of-Hours / Weekends, toggled from Admin) -->
+        <div id="ambientOverlay" class="ambient-overlay" style="display: none;">
+            <div class="ambient-inner">
+                <div id="ambientSchoolLabel" class="ambient-school-label">1ο ΠΡΟΤΥΠΟ ΓΥΜΝΑΣΙΟ ΜΥΤΙΛΗΝΗΣ • ΕΚΤΟΣ ΔΙΔΑΚΤΙΚΟΥ ΩΡΑΡΙΟΥ</div>
+                <div id="ambientClock" class="ambient-clock">00:00</div>
+                <div id="ambientDate" class="ambient-date"></div>
+                <div class="ambient-cards">
+                    <div class="ambient-card">
+                        <div class="ambient-card-title">⛅ ΚΑΙΡΟΣ</div>
+                        <div id="ambientWeather" class="ambient-card-main">—</div>
+                        <div id="ambientWeatherSub" class="ambient-card-sub">Ζωντανή πρόγνωση</div>
+                    </div>
+                    <div class="ambient-card">
+                        <div class="ambient-card-title">🔔 ΣΧΟΛΙΚΟ ΩΡΑΡΙΟ</div>
+                        <div id="ambientNextSchool" class="ambient-card-main">Έναρξη: 08:00</div>
+                        <div id="ambientSummary" class="ambient-card-sub">Ωρολόγιο Πρόγραμμα (08:00 – 13:55)</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <main id="slideContainer" class="display-content">
             <!-- Slides will be injected here -->
             <div class="loading">Σύνδεση στο Cloud...</div>
         </main>
+
+        <!-- Broadcast Slide Progress HUD (Α1: Counter, Up-Next Pill & Bottom Progress Rail) -->
+        <div id="slideHudPill" class="slide-hud-pill" aria-hidden="true" style="display: none;">
+            <span id="slideHudCounter" class="slide-hud-counter">1 / 1</span>
+            <span id="slideHudNext" class="slide-hud-next"></span>
+        </div>
+        <div id="slideProgressTrack" class="slide-progress-track" aria-hidden="true" style="display: none;">
+            <div id="slideProgressFill" class="slide-progress-fill"></div>
+        </div>
 
         <div id="tickerContainer" class="ticker-container" style="display: none;">
             <div class="ticker-label">🏛️ ΔΙΕΥΘΥΝΣΗ</div>
@@ -58,7 +108,7 @@
     </div>
 
     <!-- MAIN SCRIPT CLOUD VERSION (MODULE) -->
-    <script type="module" src="script-display.js?v=2026_AURORA_V30"></script>
+    <script type="module" src="script-display.js?v=2026_AURORA_V42"></script>
 
     <style>
         /* Fix for banner - full width */
@@ -157,6 +207,12 @@
         // and (4) 25s watchdog to prevent Smart TV screensavers.
         // ===================================================
         (function initKeepAwakeEngine() {
+            const isMiniPreview = new URLSearchParams(window.location.search).get('preview') === '1';
+            if (isMiniPreview) {
+                const kv = document.getElementById('keepAwakeVideo');
+                if (kv) { kv.pause(); kv.removeAttribute('src'); kv.style.display = 'none'; }
+                return;
+            }
             const KEEPAWAKE_DATA_URI = "data:video/mp4;base64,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BAAAAAEAAAAcAAAABQAAAAEAAAAdAAAABAAAAAEAAAAfAAAABQAAAAEAAAAgAAAABAAAAAEAAAAiAAAABQAAAAEAAAAjAAAABAAAAAEAAAAlAAAABQAAAAEAAAAmAAAABAAAAAEAAAApAAAABQAAAAEAAAAqAAAABAAAAAEAAAAsAAAABQAAAAEAAAAtAAAABAAAAAEAAAAvAAAABQAAAAEAAAAwAAAABAAAAAEAAAAyAAAABQAAAAEAAAAzAAAABAAAAAEAAAN4c3RzegAAAAAAAAAAAAAA2QAAABUAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAABgAAAAYAAAAGAAAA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";
             const KEEPAWAKE_GH_URL = "https://1progymmyti-sys.github.io/school-telematics-cloud/keepawake.mp4";
             const vid = document.getElementById('keepAwakeVideo');
@@ -417,8 +473,9 @@
             }
         });
 
-        // Show overlay only on large screens (likely a TV / projector)
-        if (window.screen.width >= 1200 || window.innerWidth >= 1200) {
+        // Show overlay only on large screens (likely a TV / projector), never inside Admin Mini-Monitor
+        const isMiniPreviewMode = new URLSearchParams(window.location.search).get('preview') === '1';
+        if (!isMiniPreviewMode && (window.screen.width >= 1200 || window.innerWidth >= 1200)) {
             // Small delay so the page loads first
             setTimeout(showFullscreenOverlay, 800);
         }
@@ -433,6 +490,13 @@
                 }
             });
         });
+
+        // D2: Register Offline-First Service Worker (HTTPS or localhost only)
+        if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js').catch(() => {});
+            });
+        }
     </script>
 
     <div

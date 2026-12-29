@@ -2397,6 +2397,8 @@ body.aurora-glass-body .header-left {
 }
 
 .aurora-logo-badge {
+    position: relative;
+    overflow: visible;
     background: rgba(255, 255, 255, 0.94);
     padding: 5px 8px;
     border-radius: 12px;
@@ -2406,6 +2408,19 @@ body.aurora-glass-body .header-left {
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+}
+
+/* Seasonal Santa Hat (auto-shown 5 Dec - 1 Jan every year on top-left corner of logo) */
+.santa-hat-overlay {
+    position: absolute;
+    top: -21px;
+    left: -19px;
+    width: 52px;
+    height: auto;
+    pointer-events: none;
+    z-index: 20;
+    filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.45));
+    user-select: none;
 }
 
 body.aurora-glass-body .logo {
@@ -2603,6 +2618,35 @@ body.aurora-glass-body .display-content {
 body.aurora-glass-body.no-ticker .display-content {
     bottom: 16px !important;
     height: calc(100vh - 148px) !important;
+}
+
+/* A2: True 100% Fullscreen for pure media slides (video, image, live_image, youtube) */
+body.aurora-glass-body.fullscreen-mode .display-header,
+body.aurora-glass-body.fullscreen-mode #tickerContainer,
+body.aurora-glass-body.fullscreen-mode .banner-container {
+    display: none !important;
+}
+
+body.aurora-glass-body.fullscreen-mode .display-content {
+    top: 0 !important;
+    bottom: 0 !important;
+    height: 100vh !important;
+}
+
+body.aurora-glass-body.fullscreen-mode .aurora-media-fit-box {
+    padding: 0 !important;
+}
+
+body.aurora-glass-body.fullscreen-mode .slide-image {
+    border-radius: 0 !important;
+}
+
+.aurora-weather-range {
+    color: #7dd3fc;
+    font-weight: 700;
+    font-size: 0.9em;
+    margin-left: 0.25rem;
+    white-space: nowrap;
 }
 
 body.aurora-glass-body .slide,
@@ -3081,6 +3125,565 @@ body.aurora-admin-body .announcement-item {
     border-left: 4px solid #22d3ee !important;
     border-radius: 14px !important;
 }
+
+/* ===================================================
+   A1: BROADCAST SLIDE TRANSITIONS & PROGRESS HUD
+   =================================================== */
+@keyframes auroraSlideEnter {
+    0% {
+        opacity: 0;
+        transform: translateY(12px) scale(0.992);
+    }
+    100% {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@keyframes auroraSlideFadeOnly {
+    0% { opacity: 0; }
+    100% { opacity: 1; }
+}
+
+.slide.active.slide-enter-anim {
+    animation: auroraSlideEnter 0.55s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+/* Fade without transform so Smart TV video planes & fixed website iframes never shift */
+.slide.active.slide-enter-fade-only {
+    animation: auroraSlideFadeOnly 0.4s ease-out backwards;
+}
+
+.slide-progress-track {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 4px;
+    background: rgba(15, 23, 42, 0.55);
+    z-index: 45000;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+.slide-progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #06b6d4 0%, #22d3ee 45%, #818cf8 100%);
+    box-shadow: 0 0 12px rgba(34, 211, 238, 0.85);
+}
+
+.slide-hud-pill {
+    position: fixed;
+    left: 2.4vw;
+    bottom: 84px;
+    z-index: 45000;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.32rem 0.78rem;
+    border-radius: 999px;
+    background: rgba(8, 20, 48, 0.72);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(56, 189, 248, 0.38);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+    pointer-events: none;
+    max-width: min(56vw, 560px);
+    transition: opacity 0.35s ease;
+}
+
+body.no-ticker .slide-hud-pill {
+    bottom: 16px;
+}
+
+body.fullscreen-mode .slide-hud-pill {
+    display: none !important;
+}
+
+.slide-hud-counter {
+    font-size: 0.85rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: #e2e8f0;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+}
+
+.slide-hud-next {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: #a5f3fc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 0;
+    opacity: 0;
+    padding-left: 0;
+    border-left: 0 solid rgba(103, 232, 249, 0.35);
+    transition: opacity 0.45s ease, max-width 0.5s ease, padding-left 0.45s ease;
+}
+
+.slide-hud-next.visible {
+    opacity: 1;
+    max-width: 420px;
+    padding-left: 0.6rem;
+    border-left-width: 1px;
+}
+
+/* ===================================================
+   A3: BREAK-ENDING BANNER & SMART AMBIENT MODE
+   =================================================== */
+.break-ending-banner {
+    position: fixed;
+    top: 138px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 46000;
+    width: min(90vw, 940px);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem;
+    padding: 0.9rem 1.45rem;
+    border-radius: 20px;
+    background: linear-gradient(95deg, rgba(217, 119, 6, 0.94) 0%, rgba(234, 88, 12, 0.94) 100%);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1.5px solid rgba(254, 240, 138, 0.65);
+    box-shadow: 0 18px 45px rgba(0, 0, 0, 0.55), 0 0 32px rgba(245, 158, 11, 0.4);
+    color: #ffffff;
+    pointer-events: none;
+    animation: auroraSlideEnter 0.45s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.break-ending-left {
+    display: flex;
+    align-items: center;
+    gap: 0.95rem;
+    min-width: 0;
+}
+
+.break-ending-icon {
+    font-size: 2.1rem;
+    line-height: 1;
+    animation: pulse 1.4s ease-in-out infinite;
+    flex-shrink: 0;
+}
+
+.break-ending-title {
+    font-size: clamp(1.05rem, 1.5vw, 1.35rem);
+    font-weight: 900;
+    letter-spacing: 0.02em;
+    color: #ffffff;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.break-ending-sub {
+    font-size: clamp(0.88rem, 1.1vw, 1.02rem);
+    font-weight: 600;
+    color: rgba(255, 251, 235, 0.95);
+    margin-top: 0.12rem;
+}
+
+.break-ending-timer {
+    font-size: clamp(1.35rem, 2vw, 1.85rem);
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    padding: 0.35rem 0.95rem;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.38);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    color: #fef08a;
+    flex-shrink: 0;
+}
+
+.ambient-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 44000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 3rem 2rem;
+    background:
+        radial-gradient(ellipse 75% 55% at 50% 25%, rgba(14, 165, 233, 0.22), transparent 65%),
+        radial-gradient(ellipse 60% 50% at 80% 80%, rgba(139, 92, 246, 0.18), transparent 60%),
+        linear-gradient(160deg, rgba(2, 6, 23, 0.96) 0%, rgba(7, 18, 42, 0.97) 100%);
+    color: #f8fafc;
+    animation: auroraSlideFadeOnly 0.6s ease-out backwards;
+}
+
+.ambient-inner {
+    width: 100%;
+    max-width: 960px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+}
+
+.ambient-school-label {
+    font-size: clamp(0.9rem, 1.25vw, 1.15rem);
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    color: #67e8f9;
+    text-transform: uppercase;
+    margin-bottom: 0.85rem;
+}
+
+.ambient-clock {
+    font-size: clamp(5rem, 12vw, 9.5rem);
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    color: #ffffff;
+    text-shadow: 0 10px 40px rgba(34, 211, 238, 0.28);
+}
+
+.ambient-date {
+    font-size: clamp(1.25rem, 2.1vw, 1.85rem);
+    font-weight: 600;
+    color: #cbd5e1;
+    margin-top: 0.65rem;
+}
+
+.ambient-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.5rem;
+    width: 100%;
+    max-width: 780px;
+    margin-top: 2.8rem;
+}
+
+.ambient-card {
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.04) 100%);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 24px;
+    padding: 1.5rem 1.75rem;
+    text-align: left;
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
+}
+
+.ambient-card-title {
+    font-size: 0.88rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: #7dd3fc;
+    margin-bottom: 0.45rem;
+}
+
+.ambient-card-main {
+    font-size: clamp(1.2rem, 1.9vw, 1.65rem);
+    font-weight: 800;
+    color: #ffffff;
+    line-height: 1.3;
+}
+
+.ambient-card-sub {
+    font-size: 0.95rem;
+    color: #cbd5e1;
+    margin-top: 0.35rem;
+}
+
+/* ===================================================
+   B4: WEEKLY DUTY ROSTER / ACTIVITIES TABLE
+   =================================================== */
+.aurora-roster-wrapper {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.2rem 3vw;
+    box-sizing: border-box;
+}
+
+.aurora-roster-card {
+    width: 100%;
+    max-width: 1580px;
+    background: linear-gradient(135deg, rgba(15, 28, 60, 0.8) 0%, rgba(10, 20, 44, 0.7) 100%);
+    backdrop-filter: blur(26px) saturate(175%);
+    -webkit-backdrop-filter: blur(26px) saturate(175%);
+    border: 1.5px solid rgba(103, 232, 249, 0.38);
+    border-radius: 30px;
+    padding: clamp(1.2rem, 2.2vh, 1.9rem) clamp(1.4rem, 2.4vw, 2.2rem);
+    box-shadow: 0 26px 65px rgba(0, 0, 0, 0.55), inset 0 1px 2px rgba(255, 255, 255, 0.35);
+    box-sizing: border-box;
+}
+
+.aurora-roster-header {
+    text-align: center;
+    margin-bottom: clamp(0.85rem, 1.7vh, 1.35rem);
+}
+
+.aurora-roster-badge {
+    display: inline-block;
+    padding: 0.32rem 1.15rem;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.2);
+    border: 1px solid rgba(52, 211, 153, 0.5);
+    color: #6ee7b7;
+    font-size: 0.88rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    margin-bottom: 0.45rem;
+}
+
+.aurora-roster-title {
+    margin: 0;
+    font-size: clamp(1.6rem, 2.5vw, 2.3rem);
+    font-weight: 900;
+    color: #ffffff;
+    text-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+
+.aurora-roster-table {
+    display: flex;
+    flex-direction: column;
+    gap: 0.48rem;
+}
+
+.aurora-roster-shifts-head {
+    display: grid;
+    grid-template-columns: minmax(150px, 1.15fr) repeat(3, minmax(0, 1fr)) 10px repeat(3, minmax(0, 1fr));
+    gap: 0.55rem;
+    align-items: center;
+}
+
+.aurora-shift-banner {
+    text-align: center;
+    padding: 0.45rem 0.75rem;
+    border-radius: 12px;
+    font-size: clamp(0.86rem, 1.15vw, 1.05rem);
+    font-weight: 800;
+    letter-spacing: 0.02em;
+}
+
+.aurora-shift-banner.shift-1 {
+    grid-column: 2 / 5;
+    background: rgba(6, 182, 212, 0.2);
+    border: 1px solid rgba(34, 211, 238, 0.45);
+    color: #67e8f9;
+}
+
+.aurora-shift-banner.shift-2 {
+    grid-column: 6 / 9;
+    background: rgba(168, 85, 247, 0.2);
+    border: 1px solid rgba(192, 132, 252, 0.45);
+    color: #e9d5ff;
+}
+
+.aurora-shift-banner.shift-live {
+    box-shadow: 0 0 22px rgba(34, 211, 238, 0.45);
+    border-width: 1.5px;
+}
+
+.aurora-roster-sep {
+    height: 100%;
+    border-left: 1.5px dashed rgba(255, 255, 255, 0.22);
+    margin: 0 auto;
+}
+
+.aurora-roster-head {
+    display: grid;
+    grid-template-columns: minmax(150px, 1.15fr) repeat(3, minmax(0, 1fr)) 10px repeat(3, minmax(0, 1fr));
+    gap: 0.55rem;
+    padding: 0.42rem 0.95rem;
+    font-size: clamp(0.82rem, 1.05vw, 0.98rem);
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #94a3b8;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+    text-align: center;
+}
+
+.aurora-roster-row {
+    display: grid;
+    grid-template-columns: minmax(150px, 1.15fr) repeat(3, minmax(0, 1fr)) 10px repeat(3, minmax(0, 1fr));
+    gap: 0.55rem;
+    align-items: center;
+    padding: clamp(0.68rem, 1.3vh, 0.98rem) 0.95rem;
+    border-radius: 15px;
+    background: rgba(255, 255, 255, 0.055);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    color: #e2e8f0;
+    font-size: clamp(0.95rem, 1.25vw, 1.18rem);
+    font-weight: 600;
+    text-align: center;
+}
+
+.aurora-roster-row.is-today {
+    background: linear-gradient(90deg, rgba(6, 182, 212, 0.26) 0%, rgba(37, 99, 235, 0.22) 100%);
+    border: 1.5px solid rgba(103, 232, 249, 0.85);
+    box-shadow: 0 8px 26px rgba(6, 182, 212, 0.28);
+    color: #ffffff;
+    font-weight: 800;
+}
+
+.aurora-roster-day {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    text-align: left;
+}
+
+.aurora-roster-today-pill {
+    font-size: 0.7em;
+    font-weight: 900;
+    padding: 0.16rem 0.5rem;
+    border-radius: 999px;
+    background: #22d3ee;
+    color: #022c22;
+    letter-spacing: 0.04em;
+}
+
+.aurora-roster-cell {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0.2rem 0.3rem;
+    border-radius: 8px;
+}
+
+.aurora-roster-cell.cell-live-shift {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fef08a;
+}
+
+/* ===================================================
+   G3: LIVE MINI-MONITOR & MOBILE-FIRST ADMIN RESPONSIVE
+   =================================================== */
+.mini-monitor-viewport {
+    position: relative;
+    width: 100%;
+    height: 280px;
+    border-radius: 14px;
+    overflow: hidden;
+    background: #040b1e;
+    border: 1.5px solid rgba(56, 189, 248, 0.35);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+
+.mini-monitor-iframe {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1280px;
+    height: 720px;
+    border: none;
+    transform-origin: 0 0;
+    pointer-events: none;
+}
+
+@media (max-width: 1024px) {
+    .admin-main-grid {
+        grid-template-columns: 1fr !important;
+    }
+
+    body.aurora-admin-body .admin-top-bar {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 0.85rem !important;
+        padding: 1rem !important;
+    }
+
+    body.aurora-admin-body .admin-tabs {
+        width: 100% !important;
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch;
+        justify-content: flex-start !important;
+        flex-wrap: nowrap !important;
+        gap: 0.35rem !important;
+    }
+
+    body.aurora-admin-body .admin-tab-btn {
+        white-space: nowrap !important;
+        flex-shrink: 0 !important;
+        padding: 0.55rem 0.9rem !important;
+        font-size: 0.86rem !important;
+    }
+}
+
+@media (max-width: 640px) {
+    body.aurora-admin-body .container {
+        padding: 0.75rem !important;
+    }
+
+    body.aurora-admin-body .card {
+        padding: 1.05rem !important;
+        border-radius: 18px !important;
+    }
+
+    body.aurora-admin-body .announcement-item {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 0.75rem !important;
+    }
+
+    body.aurora-admin-body .announcement-item > div:last-child {
+        margin-left: 0 !important;
+        justify-content: flex-end !important;
+        width: 100% !important;
+    }
+
+    body.aurora-admin-body .announcement-item .btn-sm {
+        min-height: 38px;
+        min-width: 40px;
+    }
+
+    .media-type-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    }
+
+    .layout-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+
+    .list-toolbar {
+        flex-direction: column !important;
+        align-items: stretch !important;
+    }
+
+    #formActions {
+        flex-direction: column !important;
+    }
+}
+
+/* ===================================================
+   D2: OFFLINE MODE STATUS PILL
+   =================================================== */
+.offline-status-pill {
+    position: fixed;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 48000;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.35rem 1rem;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.92);
+    border: 1px solid rgba(254, 240, 138, 0.75);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    color: #0f172a;
+    font-size: 0.85rem;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    pointer-events: none;
+    white-space: nowrap;
+}
+
+
+
+
+
 
 
 

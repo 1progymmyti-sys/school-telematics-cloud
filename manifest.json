@@ -1,0 +1,23 @@
+{
+  "name": "Σχολική Τηλεματική Cloud — 1ο Πρότυπο Γυμνάσιο Μυτιλήνης",
+  "short_name": "Τηλεματική",
+  "description": "Σύστημα διαχείρισης και προβολής σχολικών ανακοινώσεων σε πραγματικό χρόνο.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#040b1e",
+  "theme_color": "#040b1e",
+  "lang": "el",
+  "icons": [
+    {
+      "src": "icons/icon-modern.jpg",
+      "sizes": "192x192",
+      "type": "image/jpeg"
+    },
+    {
+      "src": "icons/icon-advanced.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

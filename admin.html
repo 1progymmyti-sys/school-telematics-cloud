@@ -5,7 +5,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>School Telematics Cloud - Διαχείριση</title>
-    <link rel="stylesheet" href="style.css?v=2026_AURORA_V27">
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#040b1e">
+    <link rel="stylesheet" href="style.css?v=2026_AURORA_V42">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
 </head>
@@ -60,6 +62,7 @@
             <!-- Tab Navigation -->
             <nav class="admin-tabs" id="adminTabsNav">
                 <button type="button" class="admin-tab-btn active" data-tab="tab-announcements">📋 Ανακοινώσεις</button>
+                <button type="button" class="admin-tab-btn" data-tab="tab-screens">📺 Οθόνες <span id="onlineScreensBadge" style="font-size: 0.78rem; opacity: 0.9;"></span></button>
                 <button type="button" class="admin-tab-btn" data-tab="tab-settings">⚙️ Ρυθμίσεις</button>
                 <button type="button" class="admin-tab-btn" data-tab="tab-themes">🎨 Θέματα & Banner</button>
                 <button type="button" class="admin-tab-btn emergency-tab-btn" data-tab="tab-emergency">🚨 Έκτακτη Ανάγκη</button>
@@ -69,6 +72,39 @@
                 Άνοιγμα Οθόνης &rarr;
             </a>
         </header>
+
+        <!-- Tab: Screens Health & Remote Control (B3) -->
+        <div id="tab-screens" class="tab-pane" style="display: none;">
+            <div class="card">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem;">
+                    <div>
+                        <h2 style="margin: 0;">📺 Παρακολούθηση Οθονών &amp; Τηλεχειρισμός</h2>
+                        <small style="color: var(--text-secondary);">Ζωντανή κατάσταση τηλεοράσεων (Online/Offline), τρέχον slide και απομακρυσμένος έλεγχος</small>
+                    </div>
+                    <div style="display: flex; gap: 0.55rem; flex-wrap: wrap;">
+                        <button type="button" class="btn btn-secondary" onclick="window.sendRemoteCommand && window.sendRemoteCommand('all', 'prev')" style="padding: 0.5rem 0.9rem; font-size: 0.85rem;">⏮️ Προηγούμενο (Όλες)</button>
+                        <button type="button" class="btn btn-secondary" onclick="window.sendRemoteCommand && window.sendRemoteCommand('all', 'next')" style="padding: 0.5rem 0.9rem; font-size: 0.85rem;">⏭️ Επόμενο (Όλες)</button>
+                        <button type="button" class="btn" onclick="window.sendRemoteCommand && window.sendRemoteCommand('all', 'reload')" style="padding: 0.5rem 1rem; font-size: 0.85rem;">🔄 Reload Όλες</button>
+                    </div>
+                </div>
+                <div id="screensHealthList" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.15rem;">
+                    <div style="color: var(--text-secondary); padding: 2rem; text-align: center;">Αναμονή σήματος από συνδεδεμένες οθόνες...</div>
+                </div>
+
+                <!-- B4: Multi-Screen Zone Quick Links -->
+                <div style="margin-top: 1.5rem; padding: 1.1rem 1.25rem; border-radius: 14px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(56, 189, 248, 0.25);">
+                    <div style="font-weight: 700; color: #7dd3fc; font-size: 0.95rem; margin-bottom: 0.45rem;">🎯 Ζώνες Πολλαπλών Οθονών (προαιρετικό)</div>
+                    <small style="color: var(--text-secondary); display: block; margin-bottom: 0.7rem;">
+                        Ανοίξτε το αντίστοιχο link σε κάθε τηλεόραση ώστε ανακοινώσεις που στοχεύουν μια συγκεκριμένη ζώνη να προβάλλονται μόνο εκεί:
+                    </small>
+                    <div style="display: flex; flex-wrap: wrap; gap: 0.6rem; font-size: 0.82rem;">
+                        <a href="display.html" target="_blank" class="btn btn-secondary" style="padding: 0.4rem 0.85rem; text-decoration: none;">🏫 Είσοδος (display.html)</a>
+                        <a href="display.html?screen=teachers" target="_blank" class="btn btn-secondary" style="padding: 0.4rem 0.85rem; text-decoration: none;">👨‍🏫 Γραφείο Καθηγητών (?screen=teachers)</a>
+                        <a href="display.html?screen=hall" target="_blank" class="btn btn-secondary" style="padding: 0.4rem 0.85rem; text-decoration: none;">🏛️ Αίθουσα / Βιβλιοθήκη (?screen=hall)</a>
+                    </div>
+                </div>
+            </div>
+        </div>
 
         <!-- Tab 4: Emergency Alert -->
         <div id="tab-emergency" class="tab-pane" style="display: none;">
@@ -217,6 +253,69 @@
                         </div>
                     </div>
 
+                    <hr style="border: 0; border-top: 1px solid var(--border-color); margin: 0;">
+
+                    <!-- A3: Smart Display Modes (Break Alert & Out-of-Hours Ambient Mode) -->
+                    <div style="background: rgba(15, 23, 42, 0.55); padding: 1.2rem 1.4rem; border-radius: var(--radius-sm); border: 1px solid rgba(56, 189, 248, 0.25); display: flex; flex-direction: column; gap: 0.9rem;">
+                        <div style="font-weight: 700; color: #7dd3fc; font-size: 1rem;">✨ Έξυπνες Λειτουργίες Οθόνης</div>
+                        <label style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer; font-size: 0.92rem; color: var(--text-primary); margin: 0;">
+                            <input type="checkbox" id="breakAlertEnabled" name="breakAlertEnabled" checked style="width: auto;">
+                            <span>🔔 Ειδοποίηση λήξης διαλείμματος (εμφανίζεται αυτόματα 2 λεπτά πριν το κουδούνι για μάθημα)</span>
+                        </label>
+                        <div style="display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;">
+                            <label style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer; font-size: 0.92rem; color: var(--text-primary); margin: 0;">
+                                <input type="checkbox" id="ambientModeEnabled" name="ambientModeEnabled" style="width: auto;">
+                                <span>🌙 Ambient Mode εκτός σχολικού ωραρίου (μεγάλο ρολόι &amp; καιρός τα απογεύματα και Σαββατοκύριακα)</span>
+                            </label>
+                            <div style="display: inline-flex; align-items: center; gap: 0.45rem;">
+                                <label for="ambientStartTime" style="margin: 0; font-size: 0.85rem; color: var(--text-secondary);">Έναρξη από:</label>
+                                <input type="time" id="ambientStartTime" name="ambientStartTime" value="14:30" style="width: auto; padding: 0.3rem 0.6rem; font-size: 0.85rem;">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- B2: Configurable Bell Schedule & Presets -->
+                    <div style="background: rgba(15, 23, 42, 0.65); padding: 1.4rem; border-radius: var(--radius-sm); border: 1px solid rgba(34, 211, 238, 0.28); display: flex; flex-direction: column; gap: 1rem;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+                            <div>
+                                <h3 style="margin: 0; font-size: 1.1rem; color: #67e8f9;">🔔 Ωράριο Κουδουνιού &amp; Presets</h3>
+                                <small style="color: var(--text-secondary);">Αλλάξτε το ωράριο με 1 κλικ για μειωμένες μέρες, εκδηλώσεις ή εξεταστική</small>
+                            </div>
+                            <div class="filter-chips" id="bellPresetChips" style="margin: 0;">
+                                <button type="button" class="filter-chip active" data-bell-preset="normal">🏫 Κανονικό 7ωρο</button>
+                                <button type="button" class="filter-chip" data-bell-preset="short40">⏱️ Μειωμένο 40'</button>
+                                <button type="button" class="filter-chip" data-bell-preset="short35">⚡ Μειωμένο 35'</button>
+                                <button type="button" class="filter-chip" data-bell-preset="exams">📝 Εξεταστική</button>
+                                <button type="button" class="filter-chip" data-bell-preset="custom">✏️ Προσαρμοσμένο</button>
+                            </div>
+                            <input type="hidden" id="bellSchedulePreset" name="bellSchedulePreset" value="normal">
+                        </div>
+
+                        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem;">
+                            <label style="display: flex; align-items: center; gap: 0.55rem; cursor: pointer; font-size: 0.9rem; color: var(--text-primary); margin: 0;">
+                                <input type="checkbox" id="bellChimeEnabled" name="bellChimeEnabled" style="width: auto;">
+                                <span>🔊 Απαλό ηχητικό σήμα (chime) στην αλλαγή ώρας / διαλείμματος στην TV</span>
+                            </label>
+                            <button type="button" class="btn btn-secondary" onclick="window.testBellChime && window.testBellChime()" style="padding: 0.35rem 0.85rem; font-size: 0.82rem;">🔊 Δοκιμή Ήχου</button>
+                        </div>
+
+                        <details id="bellScheduleEditorDetails" style="background: rgba(30, 41, 59, 0.55); border-radius: 10px; border: 1px solid rgba(255,255,255,0.1); padding: 0.75rem 1rem;">
+                            <summary style="cursor: pointer; font-weight: 700; font-size: 0.9rem; color: #e2e8f0; user-select: none;">
+                                📋 Προβολή / Επεξεργασία Ζωνών Ωραρίου (<span id="bellScheduleSummaryText">08:00 – 13:55 • 7 ώρες</span>)
+                            </summary>
+                            <div id="bellScheduleSlotsList" style="display: flex; flex-direction: column; gap: 0.45rem; margin-top: 0.85rem;"></div>
+                            <div style="margin-top: 0.75rem;">
+                                <button type="button" class="btn btn-secondary" onclick="window.addBellScheduleSlot && window.addBellScheduleSlot()" style="padding: 0.4rem 0.9rem; font-size: 0.82rem;">➕ Προσθήκη Ζώνης</button>
+                            </div>
+                        </details>
+
+                        <div style="display: flex; justify-content: flex-end;">
+                            <button type="button" class="btn" onclick="window.saveBellScheduleNow && window.saveBellScheduleNow()" style="padding: 0.6rem 1.4rem; background: #06b6d4; color: #022c22; font-weight: 800;">
+                                💾 Αποθήκευση Ωραρίου στην TV
+                            </button>
+                        </div>
+                    </div>
+
                     <div style="display: flex; justify-content: flex-end; padding-top: 0.5rem;">
                         <button type="submit" class="btn" style="padding: 0.9rem 2.5rem; background: var(--accent-color); font-weight: 700; letter-spacing: 0.5px;">
                             💾 ΑΠΟΘΗΚΕΥΣΗ ΡΥΘΜΙΣΕΩΝ
@@ -313,10 +412,23 @@
                 </button>
             </div>
 
-            <div class="grid" style="grid-template-columns: 1fr 1.35fr; align-items: start;">
+            <div class="grid admin-main-grid" style="grid-template-columns: 1fr 1.35fr; align-items: start;">
                 <!-- Form Section -->
                 <div class="card">
                     <h2>Νέα Ανακοίνωση</h2>
+
+                    <!-- G1: 1-Click Quick Templates -->
+                    <div style="margin-bottom: 1.15rem; padding: 0.75rem 0.9rem; border-radius: 12px; background: rgba(15, 23, 42, 0.5); border: 1px solid rgba(56, 189, 248, 0.22);">
+                        <div style="font-size: 0.78rem; font-weight: 700; color: #7dd3fc; margin-bottom: 0.5rem; letter-spacing: 0.03em;">⚡ Γρήγορα Πρότυπα (1-Click):</div>
+                        <div class="filter-chips" style="margin: 0; gap: 0.4rem;">
+                            <button type="button" class="filter-chip" onclick="window.applyAnnouncementTemplate && window.applyAnnouncementTemplate('trip')" style="font-size: 0.78rem; padding: 0.3rem 0.65rem;">🚌 Επίσκεψη</button>
+                            <button type="button" class="filter-chip" onclick="window.applyAnnouncementTemplate && window.applyAnnouncementTemplate('parents')" style="font-size: 0.78rem; padding: 0.3rem 0.65rem;">👨‍👩‍👧 Γονείς</button>
+                            <button type="button" class="filter-chip" onclick="window.applyAnnouncementTemplate && window.applyAnnouncementTemplate('award')" style="font-size: 0.78rem; padding: 0.3rem 0.65rem;">🏆 Βράβευση</button>
+                            <button type="button" class="filter-chip" onclick="window.applyAnnouncementTemplate && window.applyAnnouncementTemplate('early')" style="font-size: 0.78rem; padding: 0.3rem 0.65rem;">⚠️ Αποχώρηση</button>
+                            <button type="button" class="filter-chip" onclick="window.applyAnnouncementTemplate && window.applyAnnouncementTemplate('club')" style="font-size: 0.78rem; padding: 0.3rem 0.65rem;">📚 Όμιλος / Βιβλιοθήκη</button>
+                        </div>
+                    </div>
+
                 <form id="announcementForm">
                     <div class="form-group">
                         <label for="title">Τίτλος <small style="font-weight: 400; color: var(--text-secondary);">(προαιρετικός για Εικόνα / Βίντεο)</small></label>
@@ -361,6 +473,20 @@
                             <label for="endTime">Έως Ώρα (Καθημερινά)</label>
                             <input type="time" id="endTime" name="endTime">
                             <small style="color: var(--text-secondary);">Π.χ. 14:00</small>
+                        </div>
+                    </div>
+
+                    <!-- G1: Weekly Recurrence Day Selector -->
+                    <div class="form-group" style="margin-bottom: 1.15rem;">
+                        <label style="margin-bottom: 0.35rem;">🔁 Επανάληψη ανά Ημέρα Εβδομάδας <small style="font-weight: 400; color: var(--text-secondary);">(κενό = κάθε ημέρα)</small></label>
+                        <div class="filter-chips" id="repeatDaysChips" style="margin: 0; gap: 0.4rem;">
+                            <button type="button" class="filter-chip" data-day="1">Δευ</button>
+                            <button type="button" class="filter-chip" data-day="2">Τρι</button>
+                            <button type="button" class="filter-chip" data-day="3">Τετ</button>
+                            <button type="button" class="filter-chip" data-day="4">Πεμ</button>
+                            <button type="button" class="filter-chip" data-day="5">Παρ</button>
+                            <button type="button" class="filter-chip" data-day="6">Σαβ</button>
+                            <button type="button" class="filter-chip" data-day="0">Κυρ</button>
                         </div>
                     </div>
 
@@ -490,6 +616,10 @@
                                 <div class="media-type-card-icon">📋</div>
                                 <div class="media-type-card-label">Πρόγραμμα</div>
                             </div>
+                            <div class="media-type-card" data-type="duty_roster">
+                                <div class="media-type-card-icon">🛡️</div>
+                                <div class="media-type-card-label">Εφημερίες</div>
+                            </div>
                             <div class="media-type-card" data-type="pdf">
                                 <div class="media-type-card-icon">📄</div>
                                 <div class="media-type-card-label">PDF</div>
@@ -506,6 +636,7 @@
                             <option value="website">Ιστοσελίδα (URL)</option>
                             <option value="google_slides">📤 Google Slides (Παρουσίαση)</option>
                             <option value="schedule">Πρόγραμμα (Μάθημα/Εξετάσεις)</option>
+                            <option value="duty_roster">🛡️ Πίνακας Εφημεριών / Δραστηριοτήτων</option>
                             <option value="schedule_change">🔄 Αλλαγή Προγράμματος</option>
                             <option value="pdf">Αρχείο PDF</option>
                         </select>
@@ -593,6 +724,10 @@
                     <div id="urlGroup" class="form-group" style="display: none;">
                         <label for="url">Διεύθυνση Ιστοσελίδας (URL)</label>
                         <input type="url" id="url" name="url" placeholder="https://www.myschool.gr">
+                        <label style="display: flex; align-items: center; gap: 0.5rem; margin-top: 0.65rem; cursor: pointer; font-size: 0.9rem; color: var(--text-secondary);">
+                            <input type="checkbox" id="showWebsiteQr" name="showWebsiteQr" checked style="width: auto;">
+                            <span>📱 Εμφάνιση QR Code («SCAN ME») πάνω στην ιστοσελίδα</span>
+                        </label>
                     </div>
 
                     <div id="scaleGroup" class="form-group" style="display: none; margin-top: 1rem; padding: 0.5rem; background: rgba(255,255,255,0.05); border-radius: 4px;">
@@ -693,6 +828,102 @@
                         <small style="color: var(--text-secondary);">Το link του Google Apps Script Web App του σχολικού Exam Scheduler (είναι ήδη προσυμπληρωμένο).</small>
                     </div>
 
+                    <!-- B4: Duty Roster Table (2 Shifts: Έναρξη-10:40 & 11:20-Λήξη x Πάνω/Αυλή/Γήπεδο) -->
+                    <div id="dutyRosterGroup" class="form-group" style="display: none; padding: 1.15rem; background: rgba(16, 185, 129, 0.07); border: 1px solid rgba(52, 211, 153, 0.28); border-radius: var(--radius-sm);">
+                        <label style="color: #6ee7b7; font-weight: 800; margin-bottom: 0.35rem;">🛡️ Πρόγραμμα Εφημεριών (2 Βάρδιες: Πάνω • Αυλή • Γήπεδο)</label>
+                        <small style="color: var(--text-secondary); display: block; margin-bottom: 0.85rem;">
+                            Συμπληρώστε τους εφημερεύοντες ανά ημέρα και βάρδια. Στην οθόνη προβολής τονίζεται αυτόματα η σημερινή ημέρα και η ενεργή βάρδια.
+                        </small>
+                        <div style="overflow-x: auto;">
+                            <div style="min-width: 720px; display: flex; flex-direction: column; gap: 0.45rem;">
+                                <!-- Shift Group Headers -->
+                                <div style="display: grid; grid-template-columns: 96px repeat(3, 1fr) 8px repeat(3, 1fr); gap: 0.4rem; align-items: center; text-align: center;">
+                                    <div></div>
+                                    <div style="grid-column: 2 / 5; background: rgba(6, 182, 212, 0.2); border: 1px solid rgba(34, 211, 238, 0.4); color: #67e8f9; border-radius: 8px; padding: 0.3rem 0.5rem; font-size: 0.8rem; font-weight: 800;">
+                                        ☀️ 1η Βάρδια (Έναρξη – 10:40)
+                                    </div>
+                                    <div></div>
+                                    <div style="grid-column: 6 / 9; background: rgba(168, 85, 247, 0.2); border: 1px solid rgba(192, 132, 252, 0.4); color: #d8b4fe; border-radius: 8px; padding: 0.3rem 0.5rem; font-size: 0.8rem; font-weight: 800;">
+                                        🌤️ 2η Βάρδια (11:20 – Λήξη)
+                                    </div>
+                                </div>
+                                <!-- Sub-headers -->
+                                <div style="display: grid; grid-template-columns: 96px repeat(3, 1fr) 8px repeat(3, 1fr); gap: 0.4rem; font-size: 0.78rem; font-weight: 700; color: var(--text-secondary); text-align: center;">
+                                    <div style="text-align: left;">Ημέρα</div>
+                                    <div>Πάνω</div><div>Αυλή</div><div>Γήπεδο</div>
+                                    <div></div>
+                                    <div>Πάνω</div><div>Αυλή</div><div>Γήπεδο</div>
+                                </div>
+                                <!-- Mon -->
+                                <div style="display: grid; grid-template-columns: 96px repeat(3, 1fr) 8px repeat(3, 1fr); gap: 0.4rem; align-items: center;">
+                                    <span style="font-weight: 700; font-size: 0.85rem; color: #e2e8f0;">Δευτέρα</span>
+                                    <input type="text" id="dutyMon_s1_up" placeholder="Πάνω" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyMon_s1_yard" placeholder="Αυλή" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyMon_s1_field" placeholder="Γήπεδο" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <div style="height: 100%; border-left: 1px dashed rgba(255,255,255,0.2); margin: 0 auto;"></div>
+                                    <input type="text" id="dutyMon_s2_up" placeholder="Πάνω" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyMon_s2_yard" placeholder="Αυλή" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyMon_s2_field" placeholder="Γήπεδο" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                </div>
+                                <!-- Tue -->
+                                <div style="display: grid; grid-template-columns: 96px repeat(3, 1fr) 8px repeat(3, 1fr); gap: 0.4rem; align-items: center;">
+                                    <span style="font-weight: 700; font-size: 0.85rem; color: #e2e8f0;">Τρίτη</span>
+                                    <input type="text" id="dutyTue_s1_up" placeholder="Πάνω" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyTue_s1_yard" placeholder="Αυλή" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyTue_s1_field" placeholder="Γήπεδο" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <div style="height: 100%; border-left: 1px dashed rgba(255,255,255,0.2); margin: 0 auto;"></div>
+                                    <input type="text" id="dutyTue_s2_up" placeholder="Πάνω" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyTue_s2_yard" placeholder="Αυλή" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyTue_s2_field" placeholder="Γήπεδο" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                </div>
+                                <!-- Wed -->
+                                <div style="display: grid; grid-template-columns: 96px repeat(3, 1fr) 8px repeat(3, 1fr); gap: 0.4rem; align-items: center;">
+                                    <span style="font-weight: 700; font-size: 0.85rem; color: #e2e8f0;">Τετάρτη</span>
+                                    <input type="text" id="dutyWed_s1_up" placeholder="Πάνω" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyWed_s1_yard" placeholder="Αυλή" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyWed_s1_field" placeholder="Γήπεδο" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <div style="height: 100%; border-left: 1px dashed rgba(255,255,255,0.2); margin: 0 auto;"></div>
+                                    <input type="text" id="dutyWed_s2_up" placeholder="Πάνω" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyWed_s2_yard" placeholder="Αυλή" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyWed_s2_field" placeholder="Γήπεδο" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                </div>
+                                <!-- Thu -->
+                                <div style="display: grid; grid-template-columns: 96px repeat(3, 1fr) 8px repeat(3, 1fr); gap: 0.4rem; align-items: center;">
+                                    <span style="font-weight: 700; font-size: 0.85rem; color: #e2e8f0;">Πέμπτη</span>
+                                    <input type="text" id="dutyThu_s1_up" placeholder="Πάνω" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyThu_s1_yard" placeholder="Αυλή" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyThu_s1_field" placeholder="Γήπεδο" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <div style="height: 100%; border-left: 1px dashed rgba(255,255,255,0.2); margin: 0 auto;"></div>
+                                    <input type="text" id="dutyThu_s2_up" placeholder="Πάνω" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyThu_s2_yard" placeholder="Αυλή" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyThu_s2_field" placeholder="Γήπεδο" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                </div>
+                                <!-- Fri -->
+                                <div style="display: grid; grid-template-columns: 96px repeat(3, 1fr) 8px repeat(3, 1fr); gap: 0.4rem; align-items: center;">
+                                    <span style="font-weight: 700; font-size: 0.85rem; color: #e2e8f0;">Παρασκευή</span>
+                                    <input type="text" id="dutyFri_s1_up" placeholder="Πάνω" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyFri_s1_yard" placeholder="Αυλή" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyFri_s1_field" placeholder="Γήπεδο" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <div style="height: 100%; border-left: 1px dashed rgba(255,255,255,0.2); margin: 0 auto;"></div>
+                                    <input type="text" id="dutyFri_s2_up" placeholder="Πάνω" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyFri_s2_yard" placeholder="Αυλή" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                    <input type="text" id="dutyFri_s2_field" placeholder="Γήπεδο" style="padding: 0.35rem 0.45rem; font-size: 0.82rem;">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- B4: Multi-Screen Target Zone Selector -->
+                    <div class="form-group" style="margin-top: 0.5rem;">
+                        <label for="targetScreen">🎯 Προορισμός Οθόνης (Ζώνη)</label>
+                        <select id="targetScreen" name="targetScreen">
+                            <option value="all" selected>📺 Όλες οι Οθόνες (Προεπιλογή)</option>
+                            <option value="entrance">🏫 Μόνο Είσοδος / Μαθητές (display.html)</option>
+                            <option value="teachers">👨‍🏫 Μόνο Γραφείο Καθηγητών (?screen=teachers)</option>
+                            <option value="hall">🏛️ Μόνο Αίθουσα Εκδηλώσεων / Βιβλιοθήκη (?screen=hall)</option>
+                        </select>
+                    </div>
+
                     <div id="formActions" style="display: flex; gap: 1rem;">
                         <button type="button" class="btn" style="background: #6366f1;" onclick="window.previewAnnouncement()">👁 Προεπισκόπηση</button>
                         <button type="submit" class="btn" style="flex: 1;">Δημοσίευση</button>
@@ -700,8 +931,35 @@
                 </form>
             </div>
 
-            <!-- List Section -->
-            <div class="card">
+            <!-- Right Column: Live Mini-Monitor (G3) + Announcements List -->
+            <div class="admin-right-col" style="display: flex; flex-direction: column; gap: 1.5rem; min-width: 0;">
+
+                <!-- G3: Live Mini-Monitor Card -->
+                <div class="card mini-monitor-card" style="padding: 1.15rem 1.25rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+                        <div style="display: flex; align-items: center; gap: 0.55rem;">
+                            <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#10b981;box-shadow:0 0 10px #10b981;"></span>
+                            <h2 style="margin: 0; font-size: 1.08rem;">📺 Live Mini-Monitor</h2>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
+                            <select id="miniMonitorZone" onchange="window.updateMiniMonitorZone && window.updateMiniMonitorZone(this.value)" style="width: auto; padding: 0.3rem 0.55rem; font-size: 0.78rem;" title="Ζώνη προεπισκόπησης">
+                                <option value="">🏫 Είσοδος</option>
+                                <option value="teachers">👨‍🏫 Καθηγητές</option>
+                                <option value="hall">🏛️ Αίθουσα</option>
+                            </select>
+                            <button type="button" class="btn btn-secondary" onclick="window.sendRemoteCommand && window.sendRemoteCommand('all', 'prev')" title="Προηγούμενο Slide" style="padding: 0.32rem 0.55rem; font-size: 0.78rem;">⏮️</button>
+                            <button type="button" class="btn btn-secondary" onclick="window.sendRemoteCommand && window.sendRemoteCommand('all', 'next')" title="Επόμενο Slide" style="padding: 0.32rem 0.55rem; font-size: 0.78rem;">⏭️</button>
+                            <button type="button" class="btn btn-secondary" onclick="window.refreshMiniMonitor && window.refreshMiniMonitor()" title="Ανανέωση Mini-Monitor" style="padding: 0.32rem 0.55rem; font-size: 0.78rem;">🔄</button>
+                            <button type="button" id="toggleMiniMonitorBtn" class="btn btn-secondary" onclick="window.toggleMiniMonitor && window.toggleMiniMonitor()" style="padding: 0.32rem 0.7rem; font-size: 0.78rem;">Απόκρυψη</button>
+                        </div>
+                    </div>
+                    <div id="miniMonitorBody" class="mini-monitor-viewport" style="margin-top: 0.9rem;">
+                        <iframe id="miniMonitorFrame" title="Ζωντανή Οθόνη Τηλεματικής" class="mini-monitor-iframe" loading="lazy"></iframe>
+                    </div>
+                </div>
+
+                <!-- List Section -->
+                <div class="card">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.75rem;">
                     <div style="display: flex; align-items: center; gap: 0.75rem;">
                         <h2 style="margin: 0;">📋 Ανακοινώσεις</h2>
@@ -727,12 +985,13 @@
                     <!-- Items will be injected here -->
                 </div>
             </div>
+            </div> <!-- /admin-right-col -->
         </div>
     </div>
     </div> <!-- /mainApp -->
 
     <!-- MAIN SCRIPT (MODULE) -->
-    <script type="module" src="script-admin.js?v=2026_AURORA_V27"></script>
+    <script type="module" src="script-admin.js?v=2026_AURORA_V42"></script>
 
     <!-- Preview Modal -->
     <div id="previewModal" style="

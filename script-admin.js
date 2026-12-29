@@ -223,6 +223,8 @@ window.onload = async () => {
 
     initForm();
     initSortable();
+    initScreensMonitor();
+    initMiniMonitor();
 
     // --- AUTH LOGIC ---
     let isMaintainerMode = false;
@@ -298,6 +300,7 @@ window.onload = async () => {
     function unlockApp(isMaintainer = false) {
         document.getElementById('loginScreen').style.display = 'none';
         document.getElementById('mainApp').style.display = 'block';
+        requestAnimationFrame(scaleMiniMonitorIframe);
         if (isMaintainer) {
             const pinReveal = document.getElementById('maintainerPinReveal');
             const realPin = currentSettings.adminPin || "171165";
@@ -456,6 +459,10 @@ function updateSettingsUI(s) {
     if (document.getElementById('weatherCity')) document.getElementById('weatherCity').value = s.weatherCity || '';
     if (document.getElementById('weatherUrl')) document.getElementById('weatherUrl').value = s.weatherUrl || '';
     if (document.getElementById('adminPin')) document.getElementById('adminPin').value = s.adminPin || '';
+    if (document.getElementById('breakAlertEnabled')) document.getElementById('breakAlertEnabled').checked = s.breakAlertEnabled !== false;
+    if (document.getElementById('ambientModeEnabled')) document.getElementById('ambientModeEnabled').checked = !!s.ambientModeEnabled;
+    if (document.getElementById('ambientStartTime')) document.getElementById('ambientStartTime').value = s.ambientStartTime || '14:30';
+    if (typeof loadBellScheduleFromSettings === 'function') loadBellScheduleFromSettings(s);
 
     let tMode = s.tickerMode;
     if (!tMode) {
@@ -522,6 +529,7 @@ const mediaTypeLabels = {
     website: '🌐 Ιστοσελίδα',
     google_slides: '📤 Google Slides',
     schedule: '📋 Πρόγραμμα',
+    duty_roster: '🛡️ Εφημερίες / Πίνακας',
     schedule_change: '⚡ Αλλαγή Προγράμματος',
     pdf: '📄 PDF'
 };
@@ -733,6 +741,18 @@ function renderList(list) {
         const plainContent = item.content ? item.content.replace(/<[^>]*>/g, "").trim() : "";
         const snippet = plainContent ? (plainContent.length > 55 ? plainContent.substring(0, 55) + "..." : plainContent) : "";
         const alertPrefix = item.type === 'alert' ? '<span style="color:var(--alert-color); font-weight:800; font-size:0.75rem;">🚨 ΕΠΕΙΓΟΝ</span> • ' : '';
+        const zoneLabels = {
+            entrance: '🏫 Είσοδος',
+            teachers: '👨‍🏫 Καθηγητές',
+            hall: '🏛️ Αίθουσα'
+        };
+        const zoneBadge = (item.targetScreen && item.targetScreen !== 'all' && zoneLabels[item.targetScreen])
+            ? `<span style="font-size: 0.72rem; font-weight: 700; padding: 0.12rem 0.5rem; border-radius: 999px; background: rgba(56,189,248,0.18); border: 1px solid rgba(103,232,249,0.4); color: #7dd3fc;">${zoneLabels[item.targetScreen]}</span>`
+            : '';
+        const shortDays = { 1: 'Δευ', 2: 'Τρι', 3: 'Τετ', 4: 'Πεμ', 5: 'Παρ', 6: 'Σαβ', 0: 'Κυρ' };
+        const repeatBadge = (Array.isArray(item.repeatDays) && item.repeatDays.length > 0)
+            ? `<span style="font-size: 0.72rem; font-weight: 700; padding: 0.12rem 0.5rem; border-radius: 999px; background: rgba(168,85,247,0.18); border: 1px solid rgba(192,132,252,0.4); color: #d8b4fe;">🔁 ${item.repeatDays.map(d => shortDays[d] || d).join(', ')}</span>`
+            : '';
 
         return `
         <div class="announcement-item type-${item.type}" data-id="${item.id}" style="opacity: ${isActive(item) ? "1" : "0.55"}; cursor: grab;">
@@ -744,6 +764,8 @@ function renderList(list) {
                             ${alertPrefix}${typeLabel}
                         </span>
                         ${getStatusBadge(item)}
+                        ${zoneBadge}
+                        ${repeatBadge}
                         <span style="font-size: 0.75rem; color: var(--text-muted);">⏱ ${item.duration || 10}δ.</span>
                     </div>
                     <h3 style="font-size: 1.05rem; margin-bottom: 0.15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: white;">${item.title}</h3>
@@ -840,6 +862,78 @@ function initForm() {
         });
     }
 
+    // G1: Wire weekday recurrence chips & 1-click announcement templates
+    document.querySelectorAll('#repeatDaysChips .filter-chip').forEach(chip => {
+        chip.addEventListener('click', () => {
+            chip.classList.toggle('active');
+        });
+    });
+
+    window.applyAnnouncementTemplate = (tplKey) => {
+        const templates = {
+            trip: {
+                title: '🚌 Εκπαιδευτική Επίσκεψη',
+                type: 'event',
+                duration: 15,
+                layout: 'split-left',
+                mediaType: 'image',
+                content: '<div><b>Τμήματα:</b> ...</div><div><b>Ημερομηνία &amp; Ώρα:</b> ...</div><div><b>Προορισμός:</b> ...</div><div>Παρακαλούνται οι μαθητές να προσέλθουν εγκαίρως με την υπεύθυνη δήλωση.</div>'
+            },
+            parents: {
+                title: '👨‍👩‍👧 Ενημέρωση Γονέων & Κηδεμόνων',
+                type: 'info',
+                duration: 15,
+                layout: 'fullscreen',
+                mediaType: 'text',
+                content: '<div>Σας ενημερώνουμε ότι την <b>...</b> και ώρα <b>...</b> θα πραγματοποιηθεί ενημέρωση γονέων &amp; κηδεμόνων στις αίθουσες διδασκαλίας.</div>'
+            },
+            award: {
+                title: '🏆 Θερμά Συγχαρητήρια στους Μαθητές μας!',
+                type: 'event',
+                duration: 15,
+                layout: 'split-left',
+                mediaType: 'image',
+                content: '<div>Θερμά συγχαρητήρια στην ομάδα του σχολείου μας για τη σημαντική διάκρισή της στον διαγωνισμό <b>...</b>!</div>'
+            },
+            early: {
+                title: '⚠️ Πρόωρη Αποχώρηση Μαθητών',
+                type: 'alert',
+                duration: 12,
+                layout: 'fullscreen',
+                mediaType: 'text',
+                content: '<div>Σας ενημερώνουμε ότι την <b>...</b> οι μαθητές θα αποχωρήσουν στις <b>12:20</b> (μετά την 5η διδακτική ώρα) λόγω συνεδρίασης του Συλλόγου Διδασκόντων.</div>'
+            },
+            club: {
+                title: '📚 Όμιλος / Δραστηριότητα Σχολείου',
+                type: 'info',
+                duration: 12,
+                layout: 'fullscreen',
+                mediaType: 'text',
+                content: '<div><b>Ημέρα &amp; Ώρα:</b> Κάθε ... στις ...</div><div><b>Αίθουσα:</b> ...</div><div><b>Υπεύθυνος Καθηγητής:</b> ...</div>'
+            }
+        };
+        const t = templates[tplKey];
+        if (!t) return;
+        const titleEl = document.getElementById('title');
+        const typeEl = document.getElementById('type');
+        const durEl = document.getElementById('duration');
+        const layoutEl = document.getElementById('layout');
+        const editorEl = document.getElementById('contentEditor');
+        if (titleEl) titleEl.value = t.title;
+        if (typeEl) typeEl.value = t.type;
+        if (durEl) durEl.value = t.duration;
+        if (layoutEl) {
+            layoutEl.value = t.layout;
+            layoutEl.dispatchEvent(new Event('change'));
+        }
+        if (mediaTypeSelect) {
+            mediaTypeSelect.value = t.mediaType;
+            mediaTypeSelect.dispatchEvent(new Event('change'));
+        }
+        if (editorEl) editorEl.innerHTML = t.content;
+        showToast("Πρότυπο Ανακοίνωσης", `Εφαρμόστηκε το πρότυπο «${t.title}» — προσαρμόστε το κείμενο και πατήστε Δημοσίευση.`, "info");
+    };
+
     // Visibility Logic
     const updateVisibility = () => {
         const type = mediaTypeSelect.value;
@@ -853,6 +947,7 @@ function initForm() {
             countdown: document.getElementById('countdownGroup'),
             examcal: document.getElementById('examCalendarGroup'),
             googleSlides: document.getElementById('googleSlidesGroup'),
+            dutyRoster: document.getElementById('dutyRosterGroup'),
             scale: document.getElementById('scaleGroup')
         };
 
@@ -875,6 +970,7 @@ function initForm() {
             }
         }
         if (type === 'google_slides') els.googleSlides.style.display = 'block';
+        if (type === 'duty_roster' && els.dutyRoster) els.dutyRoster.style.display = 'block';
         if (['website', 'pdf', 'image'].includes(type)) { if (els.scale) els.scale.style.display = 'block'; }
 
         // Sync Visual Media Cards
@@ -954,6 +1050,24 @@ function initForm() {
                 slidesDelay: parseInt(fd.get('slidesDelay')) || 5000,
                 slidesLoop: document.getElementById('slidesLoop')?.checked || false
             });
+        } else if (type === 'duty_roster') {
+            const dutyDays = [
+                { day: 1, name: 'Δευτέρα', p: 'dutyMon' },
+                { day: 2, name: 'Τρίτη', p: 'dutyTue' },
+                { day: 3, name: 'Τετάρτη', p: 'dutyWed' },
+                { day: 4, name: 'Πέμπτη', p: 'dutyThu' },
+                { day: 5, name: 'Παρασκευή', p: 'dutyFri' }
+            ];
+            const val = (id) => (document.getElementById(id)?.value || '').trim();
+            extraData = JSON.stringify({
+                version: 2,
+                rows: dutyDays.map(d => ({
+                    day: d.day,
+                    name: d.name,
+                    s1: { up: val(`${d.p}_s1_up`), yard: val(`${d.p}_s1_yard`), field: val(`${d.p}_s1_field`) },
+                    s2: { up: val(`${d.p}_s2_up`), yard: val(`${d.p}_s2_yard`), field: val(`${d.p}_s2_field`) }
+                }))
+            });
         }
 
         const rawContentHtml = document.getElementById('contentEditor')?.innerHTML || '';
@@ -976,7 +1090,7 @@ function initForm() {
             } else if (type === 'image' && currentUploadedFiles.length > 0 && currentUploadedFiles[0].name) {
                 finalTitle = currentUploadedFiles[0].name;
             } else {
-                const typeFallback = { image: 'Εικόνα', video: 'Βίντεο', youtube: 'YouTube', live_image: 'Live Εικόνα', website: 'Ιστοσελίδα', google_slides: 'Παρουσίαση', exam_calendar: 'Ημερολόγιο Διαγωνισμάτων' };
+                const typeFallback = { image: 'Εικόνα', video: 'Βίντεο', youtube: 'YouTube', live_image: 'Live Εικόνα', website: 'Ιστοσελίδα', google_slides: 'Παρουσίαση', exam_calendar: 'Ημερολόγιο Διαγωνισμάτων', duty_roster: 'Πρόγραμμα Εφημεριών' };
                 finalTitle = typeFallback[type] || 'Ανακοίνωση';
             }
         }
@@ -1000,6 +1114,9 @@ function initForm() {
             transitionEffect: fd.get('transitionEffect') || 'fade',
             extraInfoText: fd.get('extraInfoText') || '',
             showQrInThirdZone: document.getElementById('showQrInThirdZone')?.checked || false,
+            showWebsiteQr: document.getElementById('showWebsiteQr') ? document.getElementById('showWebsiteQr').checked : true,
+            targetScreen: fd.get('targetScreen') || 'all',
+            repeatDays: Array.from(document.querySelectorAll('#repeatDaysChips .filter-chip.active')).map(c => parseInt(c.dataset.day, 10)).filter(n => !isNaN(n)),
             extraData: extraData,
             createdAt: new Date().toISOString(),
             order: editId ? (allAnnouncements.find(i => i.id === editId)?.order ?? allAnnouncements.length) : allAnnouncements.length
@@ -1017,6 +1134,7 @@ function initForm() {
                 renderSelectedFiles();
                 form.reset();
                 document.getElementById('contentEditor').innerHTML = '';
+                document.querySelectorAll('#repeatDaysChips .filter-chip').forEach(c => c.classList.remove('active'));
                 const scaleVal = document.getElementById('scaleValue');
                 if (scaleVal) scaleVal.textContent = '100%';
                 if (mediaTypeSelect) {
@@ -1063,7 +1181,445 @@ function setTickerModeUI(mode) {
     }
 }
 
+// ===================================================
+// G3: LIVE MINI-MONITOR INSIDE ADMIN DASHBOARD
+// ===================================================
+let miniMonitorVisible = window.innerWidth >= 960;
+
+function getMiniMonitorUrl(zone) {
+    const z = (zone || '').trim();
+    return z ? `display.html?preview=1&screen=${encodeURIComponent(z)}` : 'display.html?preview=1';
+}
+
+function scaleMiniMonitorIframe() {
+    const body = document.getElementById('miniMonitorBody');
+    const frame = document.getElementById('miniMonitorFrame');
+    if (!body || !frame || body.style.display === 'none') return;
+    const w = body.clientWidth;
+    if (w <= 0) return;
+    const scale = w / 1280;
+    frame.style.transform = `scale(${scale})`;
+    body.style.height = `${Math.round(720 * scale)}px`;
+}
+
+function syncMiniMonitorState() {
+    const body = document.getElementById('miniMonitorBody');
+    const frame = document.getElementById('miniMonitorFrame');
+    const btn = document.getElementById('toggleMiniMonitorBtn');
+    const zoneSel = document.getElementById('miniMonitorZone');
+    if (!body || !frame) return;
+
+    if (miniMonitorVisible) {
+        body.style.display = 'block';
+        if (btn) btn.textContent = 'Απόκρυψη';
+        const targetUrl = getMiniMonitorUrl(zoneSel ? zoneSel.value : '');
+        if (!frame.getAttribute('src') || !frame.getAttribute('src').startsWith(targetUrl)) {
+            frame.src = targetUrl;
+        }
+        requestAnimationFrame(scaleMiniMonitorIframe);
+    } else {
+        body.style.display = 'none';
+        if (btn) btn.textContent = '👁️ Εμφάνιση';
+        frame.removeAttribute('src');
+    }
+}
+
+function initMiniMonitor() {
+    const body = document.getElementById('miniMonitorBody');
+    if (!body) return;
+    if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(() => scaleMiniMonitorIframe());
+        ro.observe(body);
+    }
+    window.addEventListener('resize', scaleMiniMonitorIframe);
+    syncMiniMonitorState();
+}
+
+window.toggleMiniMonitor = () => {
+    miniMonitorVisible = !miniMonitorVisible;
+    syncMiniMonitorState();
+};
+
+window.updateMiniMonitorZone = (zone) => {
+    const frame = document.getElementById('miniMonitorFrame');
+    if (!frame) return;
+    if (!miniMonitorVisible) {
+        miniMonitorVisible = true;
+    }
+    frame.src = getMiniMonitorUrl(zone);
+    syncMiniMonitorState();
+};
+
+window.refreshMiniMonitor = () => {
+    const frame = document.getElementById('miniMonitorFrame');
+    const zoneSel = document.getElementById('miniMonitorZone');
+    if (!frame) return;
+    miniMonitorVisible = true;
+    const base = getMiniMonitorUrl(zoneSel ? zoneSel.value : '');
+    frame.src = `${base}&t=${Date.now()}`;
+    syncMiniMonitorState();
+};
+
+// ===================================================
+// B3: LIVE SCREENS HEALTH MONITOR & REMOTE CONTROL
+// ===================================================
+let screensRegistryData = { devices: {}, customNames: {} };
+
+function formatRelativeAgo(ms) {
+    if (!ms) return 'άγνωστο';
+    const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (diffSec < 15) return 'μόλις τώρα';
+    if (diffSec < 60) return `πριν ${diffSec} δευτ.`;
+    const min = Math.floor(diffSec / 60);
+    if (min < 60) return `πριν ${min} ${min === 1 ? 'λεπτό' : 'λεπτά'}`;
+    const hrs = Math.floor(min / 60);
+    if (hrs < 24) return `πριν ${hrs} ${hrs === 1 ? 'ώρα' : 'ώρες'}`;
+    const days = Math.floor(hrs / 24);
+    return `πριν ${days} ${days === 1 ? 'ημέρα' : 'ημέρες'}`;
+}
+
+function renderScreensMonitor() {
+    const listEl = document.getElementById('screensHealthList');
+    const badgeEl = document.getElementById('onlineScreensBadge');
+    const devicesMap = screensRegistryData.devices || {};
+    const customNames = screensRegistryData.customNames || {};
+    const list = Object.values(devicesMap).sort((a, b) => (b.lastSeenMs || 0) - (a.lastSeenMs || 0));
+
+    const onlineThresholdMs = 150000; // 2.5 minutes (heartbeat every 60s)
+    const onlineCount = list.filter(d => d.lastSeenMs && (Date.now() - d.lastSeenMs) < onlineThresholdMs).length;
+
+    if (badgeEl) {
+        badgeEl.textContent = list.length > 0 ? `(${onlineCount})` : '';
+    }
+    if (!listEl) return;
+
+    if (list.length === 0) {
+        listEl.innerHTML = `
+            <div style="grid-column: 1/-1; color: var(--text-secondary); padding: 2.5rem 1.5rem; text-align: center; background: rgba(15,23,42,0.45); border-radius: 14px; border: 1px dashed rgba(255,255,255,0.15);">
+                <div style="font-size: 2.4rem; margin-bottom: 0.6rem;">📡</div>
+                <div style="font-weight: 700; color: #e2e8f0; margin-bottom: 0.35rem;">Δεν έχει συνδεθεί ακόμα κάποια οθόνη</div>
+                <small>Μόλις ανοίξει το <b>display.html</b> σε τηλεόραση ή υπολογιστή, θα εμφανιστεί αυτόματα εδώ μέσα σε λίγα δευτερόλεπτα.</small>
+            </div>
+        `;
+        return;
+    }
+
+    listEl.innerHTML = list.map(d => {
+        const isOnline = Boolean(d.lastSeenMs && (Date.now() - d.lastSeenMs) < onlineThresholdMs);
+        const displayName = (customNames[d.id] || d.defaultName || d.id).replace(/</g, '&lt;');
+        const safeId = d.id.replace(/'/g, "\\'");
+        const statusDot = isOnline
+            ? `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#10b981;box-shadow:0 0 10px #10b981;"></span> <span style="color:#6ee7b7;font-weight:700;">Online</span>`
+            : `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#ef4444;"></span> <span style="color:#fca5a5;font-weight:700;">Offline</span>`;
+        const pinBadge = d.isPinned
+            ? `<span style="background:rgba(245,158,11,0.22);border:1px solid rgba(251,191,36,0.5);color:#fde68a;padding:0.18rem 0.55rem;border-radius:999px;font-size:0.75rem;font-weight:700;">📌 Κλειδωμένο</span>`
+            : '';
+        const slideProgress = d.totalSlides > 0 ? ` (${d.currentSlideIndex}/${d.totalSlides})` : '';
+
+        return `
+            <div style="background: rgba(15, 23, 42, 0.65); border: 1px solid ${isOnline ? 'rgba(16, 185, 129, 0.35)' : 'rgba(255,255,255,0.12)'}; border-radius: 16px; padding: 1.2rem; display: flex; flex-direction: column; gap: 0.85rem;">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.6rem;">
+                    <div style="min-width: 0;">
+                        <div style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
+                            <strong style="font-size: 1.05rem; color: #ffffff;">${displayName}</strong>
+                            <button type="button" onclick="window.renameScreen('${safeId}')" title="Μετονομασία οθόνης" style="background: transparent; border: none; color: #94a3b8; cursor: pointer; font-size: 0.88rem; padding: 0 3px;">✏️</button>
+                            ${pinBadge}
+                        </div>
+                        <div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.25rem; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                            <span>${statusDot}</span>
+                            <span>•</span>
+                            <span>${formatRelativeAgo(d.lastSeenMs)}</span>
+                            <span>•</span>
+                            <span>${(d.version || '—').replace('2026_', '')}</span>
+                        </div>
+                    </div>
+                    <button type="button" onclick="window.removeScreenEntry('${safeId}')" title="Αφαίρεση από τη λίστα" style="background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.3); color: #fca5a5; border-radius: 8px; padding: 0.25rem 0.5rem; cursor: pointer; font-size: 0.8rem;">🗑️</button>
+                </div>
+
+                <div style="background: rgba(30, 41, 59, 0.75); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 0.65rem 0.85rem; font-size: 0.86rem;">
+                    <span style="color: var(--text-secondary);">Προβάλλεται τώρα:</span>
+                    <strong style="color: #e2e8f0; margin-left: 0.3rem;">${(d.currentSlideTitle || '—').replace(/</g, '&lt;')}${slideProgress}</strong>
+                </div>
+
+                <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+                    <button type="button" class="btn btn-secondary" onclick="window.sendRemoteCommand('${safeId}', 'prev')" style="padding: 0.42rem 0.75rem; font-size: 0.8rem;">⏮️ Προηγ.</button>
+                    <button type="button" class="btn btn-secondary" onclick="window.sendRemoteCommand('${safeId}', 'next')" style="padding: 0.42rem 0.75rem; font-size: 0.8rem;">⏭️ Επόμενο</button>
+                    <button type="button" class="btn btn-secondary" onclick="window.sendRemoteCommand('${safeId}', 'pin', ${!d.isPinned})" style="padding: 0.42rem 0.75rem; font-size: 0.8rem;">${d.isPinned ? '🔓 Ξεκλείδωμα' : '📌 Κλείδωμα'}</button>
+                    <button type="button" class="btn" onclick="window.sendRemoteCommand('${safeId}', 'reload')" style="padding: 0.42rem 0.8rem; font-size: 0.8rem;">🔄 Reload</button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function initScreensMonitor() {
+    onSnapshot(doc(db, SETTINGS_COL, 'screensRegistry'), (docSnap) => {
+        if (docSnap.exists()) {
+            screensRegistryData = docSnap.data() || { devices: {}, customNames: {} };
+        } else {
+            screensRegistryData = { devices: {}, customNames: {} };
+        }
+        renderScreensMonitor();
+    });
+
+    // Refresh "πριν X δευτ." & Online/Offline badges every 15 seconds
+    setInterval(renderScreensMonitor, 15000);
+}
+
+window.sendRemoteCommand = async (target, action, pinnedValue) => {
+    try {
+        const payload = {
+            target: target || 'all',
+            action: action,
+            ts: Date.now()
+        };
+        if (pinnedValue !== undefined) payload.pinned = Boolean(pinnedValue);
+        await setDoc(doc(db, SETTINGS_COL, 'remoteControl'), payload);
+        const actionLabels = {
+            next: '⏭️ Στάλθηκε «Επόμενο Slide»',
+            prev: '⏮️ Στάλθηκε «Προηγούμενο Slide»',
+            pin: pinnedValue ? '📌 Η οθόνη κλειδώθηκε στο τρέχον slide' : '🔓 Η αυτόματη εναλλαγή επανήλθε',
+            reload: '🔄 Στάλθηκε εντολή άμεσου Reload'
+        };
+        showToast("Τηλεχειρισμός Οθόνης", actionLabels[action] || "Η εντολή στάλθηκε!", "success");
+    } catch (err) {
+        showToast("Σφάλμα", "Αποτυχία αποστολής εντολής: " + err.message, "error");
+    }
+};
+
+window.renameScreen = async (screenId) => {
+    const current = (screensRegistryData.customNames && screensRegistryData.customNames[screenId]) ||
+        (screensRegistryData.devices && screensRegistryData.devices[screenId]?.defaultName) || screenId;
+    const newName = window.prompt("Δώστε ένα φιλικό όνομα για αυτή την οθόνη (π.χ. Οθόνη Εισόδου - Panasonic):", current);
+    if (newName === null || !newName.trim()) return;
+    try {
+        await setDoc(doc(db, SETTINGS_COL, 'screensRegistry'), {
+            customNames: { [screenId]: newName.trim() }
+        }, { merge: true });
+        showToast("Οθόνη", `Μετονομάστηκε σε «${newName.trim()}»`, "success");
+    } catch (err) {
+        showToast("Σφάλμα", "Αποτυχία μετονομασίας: " + err.message, "error");
+    }
+};
+
+window.removeScreenEntry = async (screenId) => {
+    const ok = await confirmDialog("Αφαίρεση Οθόνης", "Θέλετε να αφαιρέσετε αυτή την εγγραφή από τη λίστα οθονών; (Αν η οθόνη είναι ανοιχτή, θα ξαναεμφανιστεί αυτόματα στο επόμενο heartbeat.)", "Αφαίρεση", "📺");
+    if (!ok) return;
+    try {
+        const nextDevices = { ...(screensRegistryData.devices || {}) };
+        delete nextDevices[screenId];
+        await setDoc(doc(db, SETTINGS_COL, 'screensRegistry'), {
+            devices: nextDevices,
+            customNames: screensRegistryData.customNames || {}
+        });
+        showToast("Οθόνη", "Η εγγραφή αφαιρέθηκε από τη λίστα.", "info");
+    } catch (err) {
+        showToast("Σφάλμα", "Αποτυχία αφαίρεσης: " + err.message, "error");
+    }
+};
+
+// ===================================================
+// B2: CONFIGURABLE BELL SCHEDULE PRESETS & EDITOR
+// ===================================================
+const ADMIN_BELL_PRESETS = {
+    normal: [
+        { name: "1η Ώρα", type: "lesson", start: "08:00", end: "08:45" },
+        { name: "1ο Διάλειμμα", type: "break", start: "08:45", end: "08:50" },
+        { name: "2η Ώρα", type: "lesson", start: "08:50", end: "09:35" },
+        { name: "2ο Διάλειμμα", type: "break", start: "09:35", end: "09:45" },
+        { name: "3η Ώρα", type: "lesson", start: "09:45", end: "10:30" },
+        { name: "3ο Διάλειμμα", type: "break", start: "10:30", end: "10:40" },
+        { name: "4η Ώρα", type: "lesson", start: "10:40", end: "11:25" },
+        { name: "4ο Διάλειμμα", type: "break", start: "11:25", end: "11:35" },
+        { name: "5η Ώρα", type: "lesson", start: "11:35", end: "12:20" },
+        { name: "5ο Διάλειμμα", type: "break", start: "12:20", end: "12:25" },
+        { name: "6η Ώρα", type: "lesson", start: "12:25", end: "13:10" },
+        { name: "6ο Διάλειμμα", type: "break", start: "13:10", end: "13:15" },
+        { name: "7η Ώρα", type: "lesson", start: "13:15", end: "13:55" }
+    ],
+    short40: [
+        { name: "1η Ώρα", type: "lesson", start: "08:00", end: "08:40" },
+        { name: "1ο Διάλειμμα", type: "break", start: "08:40", end: "08:45" },
+        { name: "2η Ώρα", type: "lesson", start: "08:45", end: "09:25" },
+        { name: "2ο Διάλειμμα", type: "break", start: "09:25", end: "09:35" },
+        { name: "3η Ώρα", type: "lesson", start: "09:35", end: "10:15" },
+        { name: "3ο Διάλειμμα", type: "break", start: "10:15", end: "10:25" },
+        { name: "4η Ώρα", type: "lesson", start: "10:25", end: "11:05" },
+        { name: "4ο Διάλειμμα", type: "break", start: "11:05", end: "11:15" },
+        { name: "5η Ώρα", type: "lesson", start: "11:15", end: "11:55" },
+        { name: "5ο Διάλειμμα", type: "break", start: "11:55", end: "12:00" },
+        { name: "6η Ώρα", type: "lesson", start: "12:00", end: "12:35" },
+        { name: "6ο Διάλειμμα", type: "break", start: "12:35", end: "12:40" },
+        { name: "7η Ώρα", type: "lesson", start: "12:40", end: "13:15" }
+    ],
+    short35: [
+        { name: "1η Ώρα", type: "lesson", start: "08:00", end: "08:35" },
+        { name: "1ο Διάλειμμα", type: "break", start: "08:35", end: "08:40" },
+        { name: "2η Ώρα", type: "lesson", start: "08:40", end: "09:15" },
+        { name: "2ο Διάλειμμα", type: "break", start: "09:15", end: "09:25" },
+        { name: "3η Ώρα", type: "lesson", start: "09:25", end: "10:00" },
+        { name: "3ο Διάλειμμα", type: "break", start: "10:00", end: "10:10" },
+        { name: "4η Ώρα", type: "lesson", start: "10:10", end: "10:45" },
+        { name: "4ο Διάλειμμα", type: "break", start: "10:45", end: "10:55" },
+        { name: "5η Ώρα", type: "lesson", start: "10:55", end: "11:30" },
+        { name: "5ο Διάλειμμα", type: "break", start: "11:30", end: "11:35" },
+        { name: "6η Ώρα", type: "lesson", start: "11:35", end: "12:05" },
+        { name: "6ο Διάλειμμα", type: "break", start: "12:05", end: "12:10" },
+        { name: "7η Ώρα", type: "lesson", start: "12:10", end: "12:35" }
+    ],
+    exams: [
+        { name: "Προσέλευση", type: "break", start: "08:15", end: "08:30" },
+        { name: "1η Εξέταση", type: "lesson", start: "08:30", end: "10:30" },
+        { name: "Διάλειμμα", type: "break", start: "10:30", end: "10:45" },
+        { name: "2η Εξέταση", type: "lesson", start: "10:45", end: "12:45" }
+    ]
+};
+
+let adminBellSlots = ADMIN_BELL_PRESETS.normal.map(s => ({ ...s }));
+
+function setBellPresetChipUI(preset) {
+    const input = document.getElementById('bellSchedulePreset');
+    if (input) input.value = preset;
+    document.querySelectorAll('#bellPresetChips .filter-chip').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.bellPreset === preset);
+    });
+}
+
+function renderBellScheduleEditor() {
+    const listEl = document.getElementById('bellScheduleSlotsList');
+    const sumEl = document.getElementById('bellScheduleSummaryText');
+    if (sumEl && adminBellSlots.length > 0) {
+        const first = adminBellSlots[0].start || '08:00';
+        const last = adminBellSlots[adminBellSlots.length - 1].end || '13:55';
+        const lessons = adminBellSlots.filter(s => s.type === 'lesson').length;
+        sumEl.textContent = `${first} – ${last} • ${lessons} ${lessons === 1 ? 'ώρα' : 'ώρες'}`;
+    }
+    if (!listEl) return;
+
+    listEl.innerHTML = adminBellSlots.map((slot, idx) => `
+        <div style="display: grid; grid-template-columns: minmax(110px, 1.5fr) 115px 98px 98px 34px; gap: 0.45rem; align-items: center;">
+            <input type="text" value="${(slot.name || '').replace(/"/g, '&quot;')}" data-bell-idx="${idx}" data-bell-field="name" style="padding: 0.35rem 0.55rem; font-size: 0.84rem;" placeholder="Όνομα ζώνης">
+            <select data-bell-idx="${idx}" data-bell-field="type" style="padding: 0.35rem 0.4rem; font-size: 0.82rem;">
+                <option value="lesson" ${slot.type === 'lesson' ? 'selected' : ''}>📘 Μάθημα</option>
+                <option value="break" ${slot.type === 'break' ? 'selected' : ''}>☕ Διάλειμμα</option>
+            </select>
+            <input type="time" value="${slot.start || '08:00'}" data-bell-idx="${idx}" data-bell-field="start" style="padding: 0.32rem 0.45rem; font-size: 0.82rem;">
+            <input type="time" value="${slot.end || '08:45'}" data-bell-idx="${idx}" data-bell-field="end" style="padding: 0.32rem 0.45rem; font-size: 0.82rem;">
+            <button type="button" onclick="window.removeBellScheduleSlot(${idx})" title="Διαγραφή ζώνης" style="background: rgba(239,68,68,0.18); border: 1px solid rgba(239,68,68,0.35); color: #fca5a5; border-radius: 6px; padding: 0.3rem; cursor: pointer; font-weight: 700;">✕</button>
+        </div>
+    `).join('');
+
+    listEl.querySelectorAll('[data-bell-idx]').forEach(inp => {
+        inp.onchange = () => {
+            const i = parseInt(inp.dataset.bellIdx, 10);
+            const f = inp.dataset.bellField;
+            if (!isNaN(i) && adminBellSlots[i]) {
+                adminBellSlots[i][f] = inp.value;
+                setBellPresetChipUI('custom');
+                renderBellScheduleEditor();
+            }
+        };
+    });
+}
+
+function loadBellScheduleFromSettings(s) {
+    const preset = s.bellSchedulePreset || 'normal';
+    if (Array.isArray(s.bellScheduleSlots) && s.bellScheduleSlots.length > 0) {
+        adminBellSlots = s.bellScheduleSlots.map(x => ({ ...x }));
+    } else if (ADMIN_BELL_PRESETS[preset]) {
+        adminBellSlots = ADMIN_BELL_PRESETS[preset].map(x => ({ ...x }));
+    } else {
+        adminBellSlots = ADMIN_BELL_PRESETS.normal.map(x => ({ ...x }));
+    }
+    setBellPresetChipUI(preset);
+    if (document.getElementById('bellChimeEnabled')) {
+        document.getElementById('bellChimeEnabled').checked = !!s.bellChimeEnabled;
+    }
+    renderBellScheduleEditor();
+}
+
+window.addBellScheduleSlot = () => {
+    const prevEnd = adminBellSlots.length > 0 ? adminBellSlots[adminBellSlots.length - 1].end : '08:00';
+    adminBellSlots.push({ name: `Νέα Ζώνη`, type: 'lesson', start: prevEnd || '08:00', end: '14:00' });
+    setBellPresetChipUI('custom');
+    renderBellScheduleEditor();
+};
+
+window.removeBellScheduleSlot = (idx) => {
+    if (adminBellSlots.length <= 1) return;
+    adminBellSlots.splice(idx, 1);
+    setBellPresetChipUI('custom');
+    renderBellScheduleEditor();
+};
+
+window.testBellChime = () => {
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+        [523.25, 659.25].forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + i * 0.24);
+            gain.gain.setValueAtTime(0.001, now + i * 0.24);
+            gain.gain.exponentialRampToValueAtTime(0.22, now + i * 0.24 + 0.04);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.24 + 0.65);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now + i * 0.24);
+            osc.stop(now + i * 0.24 + 0.7);
+        });
+    } catch (e) {}
+};
+
 function initSettingsForm() {
+    // Wire B2 Bell Schedule Preset chips & instant save
+    const saveBellOnly = async (customMsg) => {
+        const preset = document.getElementById('bellSchedulePreset')?.value || 'normal';
+        const chime = document.getElementById('bellChimeEnabled')?.checked || false;
+        const cleanSlots = adminBellSlots
+            .filter(s => s && s.name && s.start && s.end)
+            .map(s => ({ name: s.name.trim(), type: s.type === 'break' ? 'break' : 'lesson', start: s.start, end: s.end }));
+        try {
+            await setDoc(doc(db, SETTINGS_COL, SETTINGS_DOC_ID), {
+                bellSchedulePreset: preset,
+                bellScheduleSlots: cleanSlots,
+                bellChimeEnabled: chime
+            }, { merge: true });
+            showToast("Ωράριο Κουδουνιού", customMsg || "Το ωράριο κουδουνιού ενημερώθηκε στην TV!", "success");
+        } catch (err) {
+            showToast("Σφάλμα", "Αποτυχία αποθήκευσης ωραρίου: " + err.message, "error");
+        }
+    };
+
+    window.saveBellScheduleNow = () => saveBellOnly("Το ωράριο κουδουνιού αποθηκεύτηκε και στάλθηκε στην TV!");
+
+    document.querySelectorAll('#bellPresetChips .filter-chip').forEach(chip => {
+        chip.onclick = () => {
+            const preset = chip.dataset.bellPreset;
+            setBellPresetChipUI(preset);
+            if (preset === 'custom') {
+                const det = document.getElementById('bellScheduleEditorDetails');
+                if (det) det.open = true;
+                return;
+            }
+            if (ADMIN_BELL_PRESETS[preset]) {
+                adminBellSlots = ADMIN_BELL_PRESETS[preset].map(s => ({ ...s }));
+                renderBellScheduleEditor();
+                const labels = {
+                    normal: '🏫 Κανονικό 7ωρο (08:00–13:55)',
+                    short40: '⏱️ Μειωμένο 40λεπτο (08:00–13:15)',
+                    short35: '⚡ Μειωμένο 35λεπτο (08:00–12:35)',
+                    exams: '📝 Πρόγραμμα Εξετάσεων (08:15–12:45)'
+                };
+                saveBellOnly(`Ενεργοποιήθηκε: ${labels[preset] || preset}`);
+            }
+        };
+    });
+
+    renderBellScheduleEditor();
     const saveTickerOnly = async (customToastMsg) => {
         const mode = document.getElementById('tickerMode')?.value || 'director';
         const msg = document.getElementById('tickerMessage')?.value || '';
@@ -1131,6 +1687,14 @@ function initSettingsForm() {
             rssUrl: fd.get('rssUrl') || '',
             weatherCity: fd.get('weatherCity'),
             weatherUrl: fd.get('weatherUrl'),
+            breakAlertEnabled: document.getElementById('breakAlertEnabled') ? document.getElementById('breakAlertEnabled').checked : true,
+            ambientModeEnabled: document.getElementById('ambientModeEnabled') ? document.getElementById('ambientModeEnabled').checked : false,
+            ambientStartTime: fd.get('ambientStartTime') || '14:30',
+            bellSchedulePreset: document.getElementById('bellSchedulePreset')?.value || 'normal',
+            bellScheduleSlots: adminBellSlots
+                .filter(s => s && s.name && s.start && s.end)
+                .map(s => ({ name: s.name.trim(), type: s.type === 'break' ? 'break' : 'lesson', start: s.start, end: s.end })),
+            bellChimeEnabled: document.getElementById('bellChimeEnabled')?.checked || false,
             logo: logo
         };
 
@@ -1449,9 +2013,44 @@ window.previewAnnouncement = async () => {
             return embedUrl
                 ? `<iframe src="${embedUrl}" style="width:100%;height:100%;border:none;border-radius:0.75rem;background:#000;" allowfullscreen></iframe>`
                 : `<div style="color:#94a3b8;font-size:1.3rem;">📤 Δεν έχει δοθεί έγκυρο Google Slides URL</div>`;
+        } else if (mediaType === 'duty_roster') {
+            const todayDow = new Date().getDay();
+            const esc = (s) => String(s || '—').replace(/</g, '&lt;');
+            const g = (id) => (document.getElementById(id)?.value || '').trim() || '—';
+            const rows = [
+                { d: 1, n: 'Δευτέρα', p: 'dutyMon' },
+                { d: 2, n: 'Τρίτη', p: 'dutyTue' },
+                { d: 3, n: 'Τετάρτη', p: 'dutyWed' },
+                { d: 4, n: 'Πέμπτη', p: 'dutyThu' },
+                { d: 5, n: 'Παρασκευή', p: 'dutyFri' }
+            ];
+            return `
+                <div style="width:100%;height:100%;padding:1.25rem 1.6rem;display:flex;flex-direction:column;justify-content:center;box-sizing:border-box;">
+                    <div style="font-size:1.35rem;font-weight:900;color:#fff;margin-bottom:0.8rem;text-align:center;">🛡️ ${esc(title || 'Πρόγραμμα Εφημεριών')}</div>
+                    <div style="display:grid;grid-template-columns:120px repeat(3,1fr) 6px repeat(3,1fr);gap:0.35rem;text-align:center;margin-bottom:0.3rem;">
+                        <div></div>
+                        <div style="grid-column:2/5;background:rgba(6,182,212,0.22);border:1px solid rgba(34,211,238,0.45);color:#67e8f9;border-radius:8px;padding:0.28rem;font-size:0.78rem;font-weight:800;">☀️ 1η Βάρδια (Έναρξη – 10:40)</div>
+                        <div></div>
+                        <div style="grid-column:6/9;background:rgba(168,85,247,0.22);border:1px solid rgba(192,132,252,0.45);color:#d8b4fe;border-radius:8px;padding:0.28rem;font-size:0.78rem;font-weight:800;">🌤️ 2η Βάρδια (11:20 – Λήξη)</div>
+                    </div>
+                    <div style="display:grid;grid-template-columns:120px repeat(3,1fr) 6px repeat(3,1fr);gap:0.35rem;padding:0.35rem 0.6rem;color:#94a3b8;font-weight:800;font-size:0.75rem;text-align:center;border-bottom:1px solid rgba(255,255,255,0.18);">
+                        <div style="text-align:left;">ΗΜΕΡΑ</div><div>Πάνω</div><div>Αυλή</div><div>Γήπεδο</div><div></div><div>Πάνω</div><div>Αυλή</div><div>Γήπεδο</div>
+                    </div>
+                    ${rows.map(r => `
+                        <div style="display:grid;grid-template-columns:120px repeat(3,1fr) 6px repeat(3,1fr);gap:0.35rem;padding:0.55rem 0.6rem;margin-top:0.3rem;border-radius:10px;text-align:center;align-items:center;background:${r.d === todayDow ? 'rgba(34,211,238,0.22)' : 'rgba(255,255,255,0.06)'};border:1px solid ${r.d === todayDow ? 'rgba(103,232,249,0.75)' : 'rgba(255,255,255,0.1)'};color:#fff;font-size:0.84rem;font-weight:${r.d === todayDow ? '800' : '600'};">
+                            <div style="text-align:left;">${r.d === todayDow ? '▶ ' : ''}${r.n}</div>
+                            <div>${esc(g(r.p + '_s1_up'))}</div><div>${esc(g(r.p + '_s1_yard'))}</div><div>${esc(g(r.p + '_s1_field'))}</div>
+                            <div style="height:100%;border-left:1px dashed rgba(255,255,255,0.25);margin:0 auto;"></div>
+                            <div>${esc(g(r.p + '_s2_up'))}</div><div>${esc(g(r.p + '_s2_yard'))}</div><div>${esc(g(r.p + '_s2_field'))}</div>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
         } else if (mediaType === 'website') {
+            const showWebQr = document.getElementById('showWebsiteQr') ? document.getElementById('showWebsiteQr').checked : true;
+            const qrStatus = showWebQr ? '📱 Με QR Code («SCAN ME»)' : '🚫 Χωρίς QR Code («SCAN ME»)';
             return url
-                ? `<div style="color:#94a3b8;font-size:1.1rem;text-align:center;padding:1.5rem;">🌐 Ιστοσελίδα:<br><a href="${url}" style="color:#3b82f6;word-break:break-all;" target="_blank">${url}</a><br><small style="opacity:0.6;margin-top:0.8rem;display:block;">(Τα iframes εξωτερικών σελίδων δεν προβάλλονται στην προεπισκόπηση)</small></div>`
+                ? `<div style="color:#94a3b8;font-size:1.1rem;text-align:center;padding:1.5rem;">🌐 Ιστοσελίδα:<br><a href="${url}" style="color:#3b82f6;word-break:break-all;" target="_blank">${url}</a><div style="margin-top:0.8rem;font-size:0.9rem;color:#cbd5e1;">${qrStatus}</div><small style="opacity:0.6;margin-top:0.6rem;display:block;">(Τα iframes εξωτερικών σελίδων δεν προβάλλονται στην προεπισκόπηση)</small></div>`
                 : `<div style="color:#94a3b8;">🌐 Δεν έχει δοθεί URL</div>`;
         } else if (mediaType === 'countdown') {
             const target = countdownDt ? new Date(countdownDt) : null;
@@ -1653,17 +2252,43 @@ window.editItem = (id) => {
     if (document.getElementById('showQrInThirdZone')) document.getElementById('showQrInThirdZone').checked = !!item.showQrInThirdZone;
     if (document.getElementById('multiDisplayMode')) document.getElementById('multiDisplayMode').value = item.multiDisplayMode || 'slideshow';
     if (document.getElementById('transitionEffect')) document.getElementById('transitionEffect').value = item.transitionEffect || 'fade';
+    if (document.getElementById('targetScreen')) document.getElementById('targetScreen').value = item.targetScreen || 'all';
+    const savedDays = Array.isArray(item.repeatDays) ? item.repeatDays : [];
+    document.querySelectorAll('#repeatDaysChips .filter-chip').forEach(c => {
+        c.classList.toggle('active', savedDays.includes(parseInt(c.dataset.day, 10)));
+    });
 
     // Trigger change
     document.getElementById('mediaType').dispatchEvent(new Event('change'));
 
     // Fill specialized fields based on Type
-    if (item.mediaType === 'website') document.getElementById('url').value = item.mediaSource;
+    if (item.mediaType === 'website') {
+        document.getElementById('url').value = item.mediaSource;
+        const webQrEl = document.getElementById('showWebsiteQr');
+        if (webQrEl) webQrEl.checked = item.showWebsiteQr !== false;
+    }
     if (item.mediaType === 'live_image') document.getElementById('liveImageUrl').value = item.mediaSource;
     if (item.mediaType === 'youtube') document.getElementById('youtubeUrl').value = item.mediaSource;
     if (item.mediaType === 'video') document.getElementById('videoUrl').value = item.mediaSource || '';
     if (item.mediaType === 'countdown') document.getElementById('countdownDate').value = item.mediaSource;
     if (item.mediaType === 'exam_calendar') document.getElementById('examCalendarUrl').value = item.mediaSource;
+    if (item.mediaType === 'duty_roster' && item.extraData) {
+        try {
+            const roster = JSON.parse(item.extraData);
+            const prefixes = ['dutyMon', 'dutyTue', 'dutyWed', 'dutyThu', 'dutyFri'];
+            const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+            (roster.rows || []).forEach((r, idx) => {
+                const p = prefixes[idx];
+                if (!p) return;
+                setV(`${p}_s1_up`, r.s1?.up);
+                setV(`${p}_s1_yard`, r.s1?.yard);
+                setV(`${p}_s1_field`, r.s1?.field);
+                setV(`${p}_s2_up`, r.s2?.up);
+                setV(`${p}_s2_yard`, r.s2?.yard);
+                setV(`${p}_s2_field`, r.s2?.field);
+            });
+        } catch (e) { console.warn("Failed to parse duty_roster extraData"); }
+    }
     if (item.mediaType === 'google_slides') {
         document.getElementById('googleSlidesUrl').value = item.mediaSource;
         if (item.extraData) {
@@ -1699,6 +2324,7 @@ function cancelEdit() {
     renderSelectedFiles();
     document.getElementById('announcementForm').reset();
     document.getElementById('contentEditor').innerHTML = '';
+    document.querySelectorAll('#repeatDaysChips .filter-chip').forEach(c => c.classList.remove('active'));
     const scaleVal = document.getElementById('scaleValue');
     if (scaleVal) scaleVal.textContent = '100%';
     const btn = document.querySelector('#announcementForm button[type="submit"]');
@@ -1726,6 +2352,9 @@ function isActive(item) {
     if (isExpiredUrgentOrSchedule(item)) return false;
 
     const now = new Date();
+    if (Array.isArray(item.repeatDays) && item.repeatDays.length > 0 && !item.repeatDays.includes(now.getDay())) {
+        return false;
+    }
     const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const currentHHMM = String(now.getHours()).padStart(2, '0') + ":" + String(now.getMinutes()).padStart(2, '0');
 

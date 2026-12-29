@@ -5,19 +5,18 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Σχολική Τηλεματική Cloud - Πύλη Εισόδου</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#040b1e">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <style>
         :root {
-            --bg-color: #0b1120;
-            --card-bg: rgba(30, 41, 59, 0.7);
+            --bg-color: #040b1e;
             --text-primary: #f8fafc;
-            --text-secondary: #94a3b8;
+            --text-secondary: #cbd5e1;
+            --accent-cyan: #22d3ee;
             --accent-blue: #3b82f6;
-            --accent-green: #10b981;
-            --accent-purple: #8b5cf6;
-            --border: rgba(255, 255, 255, 0.08);
-            --border-hover: rgba(255, 255, 255, 0.2);
-            --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            --accent-emerald: #10b981;
+            --transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
         }
 
         * {
@@ -27,85 +26,114 @@
         }
 
         body {
-            font-family: 'Inter', -apple-system, sans-serif;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
             background-color: var(--bg-color);
-            background-image: 
-                radial-gradient(at 15% 15%, rgba(59, 130, 246, 0.15) 0px, transparent 50%),
-                radial-gradient(at 85% 85%, rgba(139, 92, 246, 0.15) 0px, transparent 50%);
             color: var(--text-primary);
             min-height: 100vh;
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            padding: 2rem 1.5rem;
+            padding: 2.25rem 1.5rem;
             text-align: center;
             position: relative;
             overflow-x: hidden;
             -webkit-font-smoothing: antialiased;
         }
 
+        /* Aurora Borealis Background Layer matching Display & Admin */
+        .aurora-bg {
+            position: fixed;
+            inset: 0;
+            z-index: -1;
+            background:
+                radial-gradient(ellipse 80% 60% at 15% 15%, rgba(6, 182, 212, 0.28), transparent 60%),
+                radial-gradient(ellipse 70% 55% at 85% 20%, rgba(139, 92, 246, 0.26), transparent 60%),
+                radial-gradient(ellipse 75% 55% at 50% 90%, rgba(16, 185, 129, 0.22), transparent 60%),
+                url('aurora-bg.jpg') center center / cover no-repeat,
+                linear-gradient(160deg, #040b1e 0%, #091533 55%, #030917 100%);
+            filter: saturate(1.15);
+        }
+
+        .aurora-bg::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: rgba(4, 11, 30, 0.52);
+        }
+
         .hero {
-            margin-bottom: 3.5rem;
-            max-width: 650px;
+            margin-bottom: 3rem;
+            max-width: 700px;
+            position: relative;
+            z-index: 2;
         }
 
         .badge-cloud {
             display: inline-flex;
             align-items: center;
-            gap: 0.5rem;
-            padding: 0.4rem 1rem;
-            background: rgba(59, 130, 246, 0.12);
-            border: 1px solid rgba(59, 130, 246, 0.3);
-            border-radius: 2rem;
-            color: #60a5fa;
+            gap: 0.55rem;
+            padding: 0.45rem 1.15rem;
+            background: rgba(34, 211, 238, 0.14);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(103, 232, 249, 0.42);
+            border-radius: 999px;
+            color: #a5f3fc;
             font-size: 0.85rem;
-            font-weight: 700;
-            letter-spacing: 1px;
+            font-weight: 800;
+            letter-spacing: 0.08em;
             text-transform: uppercase;
-            margin-bottom: 1.25rem;
+            margin-bottom: 1.35rem;
+            box-shadow: 0 0 24px rgba(34, 211, 238, 0.22);
         }
 
         .badge-cloud span.dot {
             width: 8px;
             height: 8px;
             border-radius: 50%;
-            background: #60a5fa;
-            box-shadow: 0 0 10px #60a5fa;
+            background: #22d3ee;
+            box-shadow: 0 0 12px #22d3ee;
             animation: pulse 2s infinite;
         }
 
         h1 {
-            font-size: 3rem;
-            font-weight: 800;
+            font-size: clamp(2.25rem, 5vw, 3.35rem);
+            font-weight: 900;
             letter-spacing: -0.03em;
-            line-height: 1.15;
-            margin-bottom: 1rem;
-            background: linear-gradient(135deg, #ffffff 30%, #94a3b8 100%);
+            line-height: 1.12;
+            margin-bottom: 0.9rem;
+            background: linear-gradient(135deg, #ffffff 35%, #a5f3fc 100%);
             -webkit-background-clip: text;
+            background-clip: text;
             -webkit-text-fill-color: transparent;
+            text-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
         }
 
         p.subtitle {
             color: var(--text-secondary);
-            font-size: 1.15rem;
-            line-height: 1.5;
+            font-size: 1.1rem;
+            line-height: 1.55;
+            max-width: 580px;
+            margin: 0 auto;
         }
 
         .btn-container {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-            gap: 2rem;
+            gap: 1.85rem;
             width: 100%;
-            max-width: 720px;
+            max-width: 760px;
+            position: relative;
+            z-index: 2;
         }
 
         .portal-card {
-            background: var(--card-bg);
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
-            border: 1px solid var(--border);
-            border-radius: 1.25rem;
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.05) 100%);
+            backdrop-filter: blur(24px) saturate(170%);
+            -webkit-backdrop-filter: blur(24px) saturate(170%);
+            border: 1.5px solid rgba(255, 255, 255, 0.28);
+            border-radius: 26px;
             padding: 2.5rem 2rem;
             text-decoration: none;
             color: var(--text-primary);
@@ -113,7 +141,7 @@
             flex-direction: column;
             align-items: center;
             transition: var(--transition);
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+            box-shadow: 0 22px 55px rgba(0, 0, 0, 0.48), inset 0 1px 1px rgba(255, 255, 255, 0.38);
             position: relative;
             overflow: hidden;
         }
@@ -122,15 +150,13 @@
             content: '';
             position: absolute;
             inset: 0;
-            background: radial-gradient(circle at top, rgba(255, 255, 255, 0.08), transparent 70%);
+            background: radial-gradient(circle at top, rgba(255, 255, 255, 0.12), transparent 68%);
             opacity: 0;
             transition: var(--transition);
         }
 
         .portal-card:hover {
-            transform: translateY(-6px);
-            border-color: var(--border-hover);
-            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+            transform: translateY(-7px);
         }
 
         .portal-card:hover::before {
@@ -138,20 +164,21 @@
         }
 
         .card-display:hover {
-            border-color: rgba(16, 185, 129, 0.4);
-            box-shadow: 0 20px 40px rgba(16, 185, 129, 0.15);
+            border-color: rgba(52, 211, 153, 0.65);
+            box-shadow: 0 26px 60px rgba(0, 0, 0, 0.55), 0 0 36px rgba(16, 185, 129, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.45);
         }
 
         .card-admin:hover {
-            border-color: rgba(59, 130, 246, 0.4);
-            box-shadow: 0 20px 40px rgba(59, 130, 246, 0.15);
+            border-color: rgba(34, 211, 238, 0.65);
+            box-shadow: 0 26px 60px rgba(0, 0, 0, 0.55), 0 0 36px rgba(34, 211, 238, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.45);
         }
 
         .card-icon {
-            font-size: 3.5rem;
-            margin-bottom: 1.25rem;
+            font-size: 3.4rem;
+            margin-bottom: 1.2rem;
             line-height: 1;
             transition: var(--transition);
+            filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.4));
         }
 
         .portal-card:hover .card-icon {
@@ -162,106 +189,118 @@
             font-size: 1.35rem;
             font-weight: 800;
             letter-spacing: -0.01em;
-            margin-bottom: 0.5rem;
+            margin-bottom: 0.55rem;
+            color: #ffffff;
         }
 
         .card-desc {
             font-size: 0.95rem;
             color: var(--text-secondary);
-            margin-bottom: 1.5rem;
+            line-height: 1.5;
+            margin-bottom: 1.65rem;
         }
 
         .card-pill {
             display: inline-flex;
             align-items: center;
-            gap: 0.4rem;
-            padding: 0.5rem 1.25rem;
-            border-radius: 2rem;
-            font-size: 0.85rem;
-            font-weight: 700;
+            gap: 0.45rem;
+            padding: 0.6rem 1.45rem;
+            border-radius: 999px;
+            font-size: 0.88rem;
+            font-weight: 800;
             transition: var(--transition);
         }
 
         .pill-display {
-            background: rgba(16, 185, 129, 0.15);
-            color: #34d399;
-            border: 1px solid rgba(16, 185, 129, 0.3);
+            background: rgba(16, 185, 129, 0.18);
+            color: #6ee7b7;
+            border: 1px solid rgba(52, 211, 153, 0.45);
         }
 
         .card-display:hover .pill-display {
-            background: #10b981;
-            color: white;
-            box-shadow: 0 4px 15px rgba(16, 185, 129, 0.4);
+            background: linear-gradient(135deg, #10b981, #059669);
+            color: #ffffff;
+            box-shadow: 0 6px 20px rgba(16, 185, 129, 0.45);
         }
 
         .pill-admin {
-            background: rgba(59, 130, 246, 0.15);
-            color: #60a5fa;
-            border: 1px solid rgba(59, 130, 246, 0.3);
+            background: rgba(34, 211, 238, 0.18);
+            color: #67e8f9;
+            border: 1px solid rgba(103, 232, 249, 0.45);
         }
 
         .card-admin:hover .pill-admin {
-            background: #3b82f6;
-            color: white;
-            box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4);
+            background: linear-gradient(135deg, #06b6d4, #2563eb);
+            color: #ffffff;
+            box-shadow: 0 6px 20px rgba(6, 182, 212, 0.45);
         }
 
         footer {
-            margin-top: 4rem;
+            margin-top: 3.5rem;
             color: var(--text-secondary);
-            font-size: 0.9rem;
-            opacity: 0.8;
+            font-size: 0.92rem;
+            opacity: 0.88;
             line-height: 1.6;
+            position: relative;
+            z-index: 2;
         }
 
         footer strong {
-            color: var(--text-primary);
+            color: #ffffff;
         }
 
         @keyframes pulse {
             0%, 100% { opacity: 1; transform: scale(1); }
-            50% { opacity: 0.4; transform: scale(0.85); }
+            50% { opacity: 0.45; transform: scale(0.85); }
         }
 
         @media (max-width: 640px) {
-            h1 { font-size: 2.25rem; }
             .btn-container { grid-template-columns: 1fr; }
+            .portal-card { padding: 2rem 1.5rem; }
         }
     </style>
 </head>
 
 <body>
+    <div class="aurora-bg" aria-hidden="true"></div>
 
     <div class="hero">
         <div class="badge-cloud">
             <span class="dot"></span>
-            Cloud Digital Signage
+            Aurora Cloud Digital Signage
         </div>
         <h1>Σχολική Τηλεματική</h1>
-        <p class="subtitle">Ολοκληρωμένο σύστημα διαχείρισης και προβολής ανακοινώσεων σχολείου σε πραγματικό χρόνο.</p>
+        <p class="subtitle">Ολοκληρωμένο σύστημα διαχείρισης και προβολής ανακοινώσεων του 1ου Προτύπου Γυμνασίου Μυτιλήνης σε πραγματικό χρόνο.</p>
     </div>
 
     <div class="btn-container">
         <a href="display.html" class="portal-card card-display">
             <span class="card-icon">📺</span>
             <div class="card-title">ΟΘΟΝΗ ΠΡΟΒΟΛΗΣ</div>
-            <div class="card-desc">Ζωντανή προβολή διαφανειών, καιρού, προγράμματος και έκτακτων μηνυμάτων.</div>
+            <div class="card-desc">Ζωντανή προβολή διαφανειών, καιρού, ωραρίου κουδουνιού και έκτακτων μηνυμάτων.</div>
             <div class="card-pill pill-display">Άνοιγμα Οθόνης &rarr;</div>
         </a>
 
         <a href="admin.html" class="portal-card card-admin">
             <span class="card-icon">⚙️</span>
             <div class="card-title">ΠΙΝΑΚΑΣ ΔΙΑΧΕΙΡΙΣΗΣ</div>
-            <div class="card-desc">Διαχείριση ανακοινώσεων, ρυθμίσεις σχολείου, θέματα και συναγερμός.</div>
+            <div class="card-desc">Διαχείριση ανακοινώσεων, αλλαγές προγράμματος, ρυθμίσεις, θέματα και συναγερμός.</div>
             <div class="card-pill pill-admin">Είσοδος Διαχειριστή &rarr;</div>
         </a>
     </div>
 
     <footer>
-        <div>&copy; 1ο Πρότυπο Γυμνάσιο Μυτιλήνης</div>
-        <div style="font-size: 0.8rem; margin-top: 0.25rem; color: #64748b;">ΚΑΤΑΣΚΕΥΗ: <strong>Ε. ΒΑΛΑΚΟΣ</strong> with Antigravity</div>
+        <div>&copy; 1ο Πρότυπο Γυμνάσιο Μυτιλήνης «Βύρων Σιβολαπένκο»</div>
+        <div style="font-size: 0.82rem; margin-top: 0.25rem; color: #94a3b8;">ΚΑΤΑΣΚΕΥΗ: <strong>Ε. ΒΑΛΑΚΟΣ</strong> with Antigravity</div>
     </footer>
 
+    <script>
+        if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js').catch(() => {});
+            });
+        }
+    </script>
 </body>
 
 </html>
