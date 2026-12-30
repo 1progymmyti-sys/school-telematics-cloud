@@ -2565,9 +2565,9 @@ body.aurora-glass-body .header-right {
 .aurora-clock-card {
     display: flex !important;
     flex-direction: column !important;
-    align-items: flex-end !important;
+    align-items: center !important;
     justify-content: center !important;
-    text-align: right !important;
+    text-align: center !important;
     padding: 0.45rem 1.15rem !important;
     border-radius: 20px !important;
     background: linear-gradient(135deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.03) 100%) !important;
@@ -2583,6 +2583,7 @@ body.aurora-glass-body #clock {
     color: #ffffff !important;
     line-height: 1 !important;
     letter-spacing: -0.03em !important;
+    text-align: center !important;
     text-shadow: 0 4px 18px rgba(0, 0, 0, 0.45) !important;
 }
 
@@ -2592,10 +2593,13 @@ body.aurora-glass-body #date.aurora-date {
     color: rgba(241, 245, 249, 0.95) !important;
     text-transform: none !important;
     letter-spacing: 0.01em !important;
+    text-align: center !important;
     margin-top: 0.22rem !important;
 }
 
 body.aurora-glass-body #weather.aurora-weather {
+    justify-content: center !important;
+    text-align: center !important;
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
