@@ -1861,6 +1861,25 @@ function playBellChime() {
     } catch (e) {}
 }
 
+function formatScheduleRemaining(remSec) {
+    const s = Math.max(1, Math.floor(remSec));
+    if (s < 60) return `${s} δευτ.`;
+    if (s <= 120) {
+        const m = Math.floor(s / 60);
+        const remS = s % 60;
+        if (remS === 0) return m === 1 ? '1 λεπτό' : `${m} λεπτά`;
+        return `${m} λ. ${String(remS).padStart(2, '0')} δ.`;
+    }
+    const mins = Math.round(s / 60);
+    return mins === 1 ? '1 λεπτό' : `${mins} λεπτά`;
+}
+
+function toGenitiveSlotName(name) {
+    return String(name || '')
+        .replace(/(\d+)η\s+Ώρα/g, '$1ης Ώρας')
+        .replace(/Ώρα(?![ς])/g, 'Ώρας');
+}
+
 function updateScheduleStatus() {
     try {
         const displayEl = document.getElementById('schoolScheduleStatus');
@@ -1916,36 +1935,36 @@ function updateScheduleStatus() {
         let pct = 100;
 
         if (activeSlot) {
-            const remaining = Math.max(1, activeSlot.endTotal - currentTime);
             const startSec = activeSlot.startTotal * 60;
             const endSec = activeSlot.endTotal * 60;
+            const remSec = Math.max(1, endSec - currentSec);
             pct = Math.min(100, Math.max(3, Math.round(((currentSec - startSec) / Math.max(1, endSec - startSec)) * 100)));
 
-            const minWord = remaining === 1 ? 'λεπτό' : 'λεπτά';
+            const remLabel = formatScheduleRemaining(remSec);
             if (activeSlot.type === 'lesson') {
                 const lessonTitle = activeSlot.name.replace('Ώρα', 'Διδακτική Ώρα');
                 line1 = `🔔 ${lessonTitle} (${activeSlot.start} - ${activeSlot.end})`;
                 if (nextSlot && nextSlot.type === 'break') {
-                    line2 = `⏳ Λήξη &amp; Διάλειμμα σε ${remaining} ${minWord}`;
+                    line2 = `⏳ Λήξη &amp; Διάλειμμα σε ${remLabel}`;
                 } else if (nextSlot) {
-                    line2 = `⏳ Ακολουθεί ${nextSlot.name} σε ${remaining} ${minWord}`;
+                    line2 = `⏳ Ακολουθεί ${nextSlot.name} σε ${remLabel}`;
                 } else {
-                    line2 = `⏳ Λήξη Μαθημάτων σε ${remaining} ${minWord}`;
+                    line2 = `⏳ Λήξη Μαθημάτων σε ${remLabel}`;
                 }
             } else {
                 line1 = `☕ ${activeSlot.name} (${activeSlot.start} - ${activeSlot.end})`;
                 if (nextSlot) {
-                    line2 = `⏳ Έναρξη ${nextSlot.name.replace('Ώρα', 'Ώρας')} σε ${remaining} ${minWord}`;
+                    line2 = `⏳ Έναρξη ${toGenitiveSlotName(nextSlot.name)} σε ${remLabel}`;
                 } else {
-                    line2 = `⏳ Λήξη σε ${remaining} ${minWord}`;
+                    line2 = `⏳ Λήξη σε ${remLabel}`;
                 }
             }
         } else if (!isWeekend && currentTime >= (firstStartMin - 60) && currentTime < firstStartMin) {
-            const remaining = firstStartMin - currentTime;
-            pct = Math.min(99, Math.max(5, Math.round(((currentTime - (firstStartMin - 60)) / 60) * 100)));
-            const firstSlotName = (schoolSchedule[0] && schoolSchedule[0].name) ? schoolSchedule[0].name : '1ης Διδακτικής Ώρας';
+            const remSec = Math.max(1, (firstStartMin * 60) - currentSec);
+            pct = Math.min(99, Math.max(5, Math.round(((currentSec - ((firstStartMin - 60) * 60)) / 3600) * 100)));
+            const firstSlotName = (schoolSchedule[0] && schoolSchedule[0].name) ? toGenitiveSlotName(schoolSchedule[0].name) : '1ης Διδακτικής Ώρας';
             line1 = `🌅 Πρωινή Προσέλευση (έως ${firstStart})`;
-            line2 = `⏳ Έναρξη ${firstSlotName} σε ${remaining} ${remaining === 1 ? 'λεπτό' : 'λεπτά'}`;
+            line2 = `⏳ Έναρξη ${firstSlotName} σε ${formatScheduleRemaining(remSec)}`;
         } else {
             line1 = `🔔 ${getBellPresetBadgeLabel()} (${firstStart} - ${lastEnd})`;
             line2 = `⏳ Εκτός Διδακτικού Ωραρίου • Έναρξη: ${firstStart}`;
@@ -3801,7 +3820,7 @@ function initScreenTelemetryAndRemote() {
 // the page reloads with a cache-busting URL. A localStorage guard prevents
 // repeated reloads if version.json was updated but script files were not.
 // ===================================================
-const APP_VERSION = '2026_AURORA_V46';
+const APP_VERSION = '2026_AURORA_V47';
 
 async function checkForAppUpdate() {
     try {
