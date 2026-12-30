@@ -3126,6 +3126,27 @@ function autoFitSlideText() {
     const container = document.getElementById('slideContainer');
     if (!container) return;
 
+    // Auto-shrink long teacher names inside Duty Roster cells so nothing is ever cut off with "..."
+    const rosterCells = container.querySelectorAll('.aurora-roster-cell');
+    rosterCells.forEach(cell => {
+        cell.style.removeProperty('font-size');
+        const availW = cell.clientWidth;
+        if (!availW || availW <= 0) return;
+        if (cell.scrollWidth > availW + 1) {
+            let fs = parseFloat(window.getComputedStyle(cell).fontSize) || 18;
+            // Fast first-pass proportional shrink, then fine-tune to exact fit
+            const ratio = availW / Math.max(1, cell.scrollWidth);
+            fs = Math.max(9.5, fs * ratio * 0.96);
+            cell.style.setProperty('font-size', `${fs.toFixed(1)}px`, 'important');
+            let guard = 0;
+            while (cell.scrollWidth > cell.clientWidth + 1 && fs > 9.5 && guard < 12) {
+                fs = Math.max(9.5, fs * 0.93);
+                cell.style.setProperty('font-size', `${fs.toFixed(1)}px`, 'important');
+                guard++;
+            }
+        }
+    });
+
     const cards = container.querySelectorAll('.zone-card-text, .slide-card');
     cards.forEach(card => {
         const titleEl = card.querySelector('.slide-card-title');
@@ -3508,7 +3529,7 @@ function initScreenTelemetryAndRemote() {
 // the page reloads with a cache-busting URL. A localStorage guard prevents
 // repeated reloads if version.json was updated but script files were not.
 // ===================================================
-const APP_VERSION = '2026_AURORA_V43';
+const APP_VERSION = '2026_AURORA_V44';
 
 async function checkForAppUpdate() {
     try {

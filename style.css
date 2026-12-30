@@ -3545,10 +3545,11 @@ body.fullscreen-mode .slide-hud-pill {
 }
 
 .aurora-roster-cell {
+    white-space: nowrap;
     overflow: hidden;
-    text-overflow: ellipsis;
-    padding: 0.2rem 0.3rem;
+    padding: 0.22rem 0.35rem;
     border-radius: 8px;
+    line-height: 1.2;
 }
 
 .aurora-roster-cell.cell-live-shift {
