@@ -1880,6 +1880,15 @@ function toGenitiveSlotName(name) {
         .replace(/Ώρα(?![ς])/g, 'Ώρας');
 }
 
+function formatSlotWithArticle(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return '';
+    if (/^(η|ο|το)\s+/i.test(clean)) return clean;
+    if (/^(\d+η\b|ώρα\b)/i.test(clean)) return `η ${clean}`;
+    if (/^(\d+ο\b|διάλειμμα\b)/i.test(clean)) return `το ${clean}`;
+    return clean;
+}
+
 function updateScheduleStatus() {
     try {
         const displayEl = document.getElementById('schoolScheduleStatus');
@@ -1947,7 +1956,7 @@ function updateScheduleStatus() {
                 if (nextSlot && nextSlot.type === 'break') {
                     line2 = `⏳ Λήξη &amp; Διάλειμμα σε ${remLabel}`;
                 } else if (nextSlot) {
-                    line2 = `⏳ Ακολουθεί ${nextSlot.name} σε ${remLabel}`;
+                    line2 = `⏳ Ακολουθεί ${formatSlotWithArticle(nextSlot.name)} σε ${remLabel}`;
                 } else {
                     line2 = `⏳ Λήξη Μαθημάτων σε ${remLabel}`;
                 }
@@ -2255,7 +2264,11 @@ function updateBreakEndingBanner(activeSlot, nextSlot, currentSec, isWeekend) {
         const subEl = document.getElementById('breakEndingSub');
         const timerEl = document.getElementById('breakEndingTimer');
         if (titleEl) titleEl.textContent = 'ΤΟ ΔΙΑΛΕΙΜΜΑ ΛΗΓΕΙ ΣΕ ΛΙΓΟ';
-        if (subEl) subEl.textContent = 'Παρακαλούνται οι μαθητές να επιστρέψουν στις αίθουσες • Ακολουθεί 4η Ώρα (10:40)';
+        if (subEl) {
+            subEl.innerHTML =
+                '<div>Παρακαλούνται οι μαθητές να επιστρέψουν στις αίθουσες</div>' +
+                '<div class="break-ending-next">Ακολουθεί η 4η Ώρα (10:40)</div>';
+        }
         if (timerEl) timerEl.textContent = '01:45';
         bannerEl.style.display = 'flex';
         return;
@@ -2274,7 +2287,13 @@ function updateBreakEndingBanner(activeSlot, nextSlot, currentSec, isWeekend) {
         const subEl = document.getElementById('breakEndingSub');
         const timerEl = document.getElementById('breakEndingTimer');
         if (titleEl) titleEl.textContent = 'ΤΟ ΔΙΑΛΕΙΜΜΑ ΛΗΓΕΙ ΣΕ ΛΙΓΟ';
-        if (subEl) subEl.textContent = `Παρακαλούνται οι μαθητές να επιστρέψουν στις αίθουσες • Ακολουθεί ${nextSlot.name} (${nextSlot.start})`;
+        if (subEl) {
+            const safeNext = String(formatSlotWithArticle(nextSlot.name)).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const safeStart = String(nextSlot.start || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            subEl.innerHTML =
+                '<div>Παρακαλούνται οι μαθητές να επιστρέψουν στις αίθουσες</div>' +
+                `<div class="break-ending-next">Ακολουθεί ${safeNext} (${safeStart})</div>`;
+        }
         if (timerEl) timerEl.textContent = `${mm}:${ss}`;
         bannerEl.style.display = 'flex';
     } else {
@@ -3820,7 +3839,7 @@ function initScreenTelemetryAndRemote() {
 // the page reloads with a cache-busting URL. A localStorage guard prevents
 // repeated reloads if version.json was updated but script files were not.
 // ===================================================
-const APP_VERSION = '2026_AURORA_V48';
+const APP_VERSION = '2026_AURORA_V49';
 
 async function checkForAppUpdate() {
     try {

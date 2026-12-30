@@ -3264,8 +3264,15 @@ body.fullscreen-mode .slide-hud-pill {
 .break-ending-left {
     display: flex;
     align-items: center;
-    gap: 0.95rem;
+    gap: 1.05rem;
+    flex: 1;
     min-width: 0;
+}
+
+.break-ending-left > div {
+    flex: 1;
+    min-width: 0;
+    text-align: center;
 }
 
 .break-ending-icon {
@@ -3281,13 +3288,22 @@ body.fullscreen-mode .slide-hud-pill {
     letter-spacing: 0.02em;
     color: #ffffff;
     text-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+    text-align: center;
 }
 
 .break-ending-sub {
     font-size: clamp(0.88rem, 1.1vw, 1.02rem);
     font-weight: 600;
-    color: rgba(255, 251, 235, 0.95);
-    margin-top: 0.12rem;
+    color: rgba(255, 251, 235, 0.96);
+    margin-top: 0.2rem;
+    line-height: 1.35;
+    text-align: center;
+}
+
+.break-ending-next {
+    margin-top: 0.14rem;
+    color: #fef9c3;
+    font-weight: 800;
 }
 
 .break-ending-timer {
