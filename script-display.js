@@ -19,6 +19,28 @@ let tickerSequence = [];
 let tickerSequenceIndex = 0;
 let cachedRssItems = [];
 const IS_MINI_PREVIEW = new URLSearchParams(window.location.search).get('preview') === '1';
+const DEVICE_SCREEN_ZONE_KEY = 'stc_device_screen_zone';
+
+// Resolves active screen zone ('entrance', 'teachers', 'hall', ...).
+// Persists explicit ?screen= choice in localStorage (except inside Admin Mini-Monitor)
+// so a TV remembers its role automatically even when reopened at plain display.html.
+function getActiveScreenZone() {
+    const rawParam = (new URLSearchParams(window.location.search).get('screen') || '').trim().toLowerCase();
+    const explicit = rawParam.replace(/[^a-z0-9_-]/g, '');
+    if (explicit) {
+        if (!IS_MINI_PREVIEW) {
+            try { localStorage.setItem(DEVICE_SCREEN_ZONE_KEY, explicit); } catch (e) {}
+        }
+        return explicit;
+    }
+    if (!IS_MINI_PREVIEW) {
+        try {
+            const saved = (localStorage.getItem(DEVICE_SCREEN_ZONE_KEY) || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+            if (saved) return saved;
+        } catch (e) {}
+    }
+    return 'entrance';
+}
 
 // ===================================================
 // GREEK OFFICIAL NETWORK TIME SYNCHRONIZATION ENGINE
@@ -1451,8 +1473,7 @@ const getActiveSlides = (list) => {
     const currentHHMM = window._auroraSimulatedHHMM
         ? window._auroraSimulatedHHMM
         : (String(now.getHours()).padStart(2, '0') + ":" + String(now.getMinutes()).padStart(2, '0'));
-    const screenZoneParam = (new URLSearchParams(window.location.search).get('screen') || '').trim().toLowerCase();
-    const activeScreenZone = screenZoneParam || 'entrance';
+    const activeScreenZone = getActiveScreenZone();
 
     const filtered = (list || []).filter(item => {
         if (item.isPaused) return false; // Filter paused items
@@ -2046,8 +2067,7 @@ function updateTeachersDutyBreakTakeover(activeSlot, nextSlot, currentSec, isWee
         return;
     }
 
-    const screenParam = (new URLSearchParams(window.location.search).get('screen') || '').trim().toLowerCase();
-    const isTeachersScreen = screenParam === 'teachers';
+    const isTeachersScreen = getActiveScreenZone() === 'teachers';
     const isDemoMode = Boolean(window._auroraDemoDutyTakeover);
 
     if (!isTeachersScreen && !isDemoMode) {
@@ -3652,9 +3672,8 @@ let myScreenId = null;
 let lastHandledRemoteTs = Date.now();
 
 function getOrCreateScreenId() {
-    const params = new URLSearchParams(window.location.search);
-    const explicit = (params.get('screen') || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
-    if (explicit) return 'screen_' + explicit.toLowerCase();
+    const zone = getActiveScreenZone();
+    if (zone && zone !== 'entrance') return 'screen_' + zone;
     try {
         let saved = localStorage.getItem('stc_screen_id');
         if (!saved) {
@@ -3669,8 +3688,7 @@ function getOrCreateScreenId() {
 
 function detectDeviceFriendlyName() {
     const ua = navigator.userAgent || '';
-    const params = new URLSearchParams(window.location.search);
-    const explicit = (params.get('screen') || '').trim();
+    const zone = getActiveScreenZone();
     const res = `${window.screen.width}×${window.screen.height}`;
     let kind = 'Οθόνη Browser';
     if (/Viera|Panasonic/i.test(ua)) kind = 'Panasonic Smart TV';
@@ -3681,7 +3699,13 @@ function detectDeviceFriendlyName() {
     else if (/iPhone|Android/i.test(ua)) kind = 'Κινητό / Tablet';
     else if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') kind = 'Τοπικός Υπολογιστής (Local)';
     else kind = 'Υπολογιστής / Οθόνη';
-    return explicit ? `${explicit} (${kind})` : `${kind} (${res})`;
+    const zoneLabels = {
+        teachers: 'Γραφείο Καθηγητών',
+        hall: 'Αίθουσα Εκδηλώσεων',
+        entrance: 'Είσοδος'
+    };
+    const label = zoneLabels[zone] || zone;
+    return (zone && zone !== 'entrance') ? `${label} (${kind})` : `${kind} (${res})`;
 }
 
 async function sendScreenHeartbeat() {
@@ -3777,7 +3801,7 @@ function initScreenTelemetryAndRemote() {
 // the page reloads with a cache-busting URL. A localStorage guard prevents
 // repeated reloads if version.json was updated but script files were not.
 // ===================================================
-const APP_VERSION = '2026_AURORA_V45';
+const APP_VERSION = '2026_AURORA_V46';
 
 async function checkForAppUpdate() {
     try {

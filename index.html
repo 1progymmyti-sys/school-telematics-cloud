@@ -120,10 +120,10 @@
 
         .btn-container {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-            gap: 1.85rem;
+            grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+            gap: 1.65rem;
             width: 100%;
-            max-width: 760px;
+            max-width: 1080px;
             position: relative;
             z-index: 2;
         }
@@ -166,6 +166,11 @@
         .card-display:hover {
             border-color: rgba(52, 211, 153, 0.65);
             box-shadow: 0 26px 60px rgba(0, 0, 0, 0.55), 0 0 36px rgba(16, 185, 129, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.45);
+        }
+
+        .card-teachers:hover {
+            border-color: rgba(192, 132, 252, 0.7);
+            box-shadow: 0 26px 60px rgba(0, 0, 0, 0.55), 0 0 36px rgba(168, 85, 247, 0.3), inset 0 1px 1px rgba(255, 255, 255, 0.45);
         }
 
         .card-admin:hover {
@@ -223,6 +228,18 @@
             box-shadow: 0 6px 20px rgba(16, 185, 129, 0.45);
         }
 
+        .pill-teachers {
+            background: rgba(168, 85, 247, 0.2);
+            color: #e9d5ff;
+            border: 1px solid rgba(192, 132, 252, 0.48);
+        }
+
+        .card-teachers:hover .pill-teachers {
+            background: linear-gradient(135deg, #a855f7, #7c3aed);
+            color: #ffffff;
+            box-shadow: 0 6px 20px rgba(168, 85, 247, 0.45);
+        }
+
         .pill-admin {
             background: rgba(34, 211, 238, 0.18);
             color: #67e8f9;
@@ -235,8 +252,104 @@
             box-shadow: 0 6px 20px rgba(6, 182, 212, 0.45);
         }
 
+        .remember-bar {
+            margin-top: 1.85rem;
+            position: relative;
+            z-index: 2;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.65rem;
+            padding: 0.65rem 1.25rem;
+            background: rgba(15, 23, 42, 0.58);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(148, 163, 184, 0.32);
+            border-radius: 999px;
+            color: #e2e8f0;
+            font-size: 0.92rem;
+            font-weight: 600;
+            cursor: pointer;
+            user-select: none;
+            transition: var(--transition);
+        }
+
+        .remember-bar:hover {
+            border-color: rgba(103, 232, 249, 0.55);
+            background: rgba(15, 23, 42, 0.78);
+        }
+
+        .remember-bar input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            accent-color: #22d3ee;
+            cursor: pointer;
+        }
+
+        .auto-open-banner {
+            position: relative;
+            z-index: 3;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 0.9rem;
+            margin-bottom: 1.75rem;
+            padding: 0.85rem 1.35rem;
+            background: linear-gradient(135deg, rgba(124, 58, 237, 0.32), rgba(6, 182, 212, 0.24));
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1.5px solid rgba(167, 139, 250, 0.6);
+            border-radius: 18px;
+            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+            max-width: 760px;
+            width: 100%;
+        }
+
+        .auto-open-banner.visible {
+            display: flex;
+        }
+
+        .auto-open-text {
+            font-size: 0.98rem;
+            font-weight: 700;
+            color: #ffffff;
+        }
+
+        .auto-open-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.55rem;
+        }
+
+        .auto-btn {
+            border: none;
+            border-radius: 999px;
+            padding: 0.45rem 1rem;
+            font-family: inherit;
+            font-size: 0.84rem;
+            font-weight: 800;
+            cursor: pointer;
+            transition: var(--transition);
+        }
+
+        .auto-btn-now {
+            background: linear-gradient(135deg, #10b981, #059669);
+            color: #ffffff;
+        }
+
+        .auto-btn-cancel {
+            background: rgba(239, 68, 68, 0.22);
+            color: #fecaca;
+            border: 1px solid rgba(248, 113, 113, 0.55);
+        }
+
+        .auto-btn-cancel:hover {
+            background: rgba(239, 68, 68, 0.42);
+            color: #ffffff;
+        }
+
         footer {
-            margin-top: 3.5rem;
+            margin-top: 2.5rem;
             color: var(--text-secondary);
             font-size: 0.92rem;
             opacity: 0.88;
@@ -264,6 +377,14 @@
 <body>
     <div class="aurora-bg" aria-hidden="true"></div>
 
+    <div id="autoOpenBanner" class="auto-open-banner" role="status" aria-live="polite">
+        <span id="autoOpenText" class="auto-open-text"></span>
+        <div class="auto-open-actions">
+            <button type="button" id="autoOpenNowBtn" class="auto-btn auto-btn-now">Άνοιγμα Τώρα</button>
+            <button type="button" id="autoOpenCancelBtn" class="auto-btn auto-btn-cancel">✕ Ακύρωση / Αλλαγή</button>
+        </div>
+    </div>
+
     <div class="hero">
         <div class="badge-cloud">
             <span class="dot"></span>
@@ -274,20 +395,32 @@
     </div>
 
     <div class="btn-container">
-        <a href="display.html" class="portal-card card-display">
+        <a href="display.html?screen=entrance" class="portal-card card-display" data-screen-zone="entrance">
             <span class="card-icon">📺</span>
-            <div class="card-title">ΟΘΟΝΗ ΠΡΟΒΟΛΗΣ</div>
-            <div class="card-desc">Ζωντανή προβολή διαφανειών, καιρού, ωραρίου κουδουνιού και έκτακτων μηνυμάτων.</div>
-            <div class="card-pill pill-display">Άνοιγμα Οθόνης &rarr;</div>
+            <div class="card-title">ΟΘΟΝΗ ΕΙΣΟΔΟΥ</div>
+            <div class="card-desc">Ζωντανή προβολή διαφανειών, καιρού, ωραρίου κουδουνιού και ανακοινώσεων μαθητών.</div>
+            <div class="card-pill pill-display">Άνοιγμα Εισόδου &rarr;</div>
+        </a>
+
+        <a href="display.html?screen=teachers" class="portal-card card-teachers" data-screen-zone="teachers">
+            <span class="card-icon">👨‍🏫</span>
+            <div class="card-title">ΓΡΑΦΕΙΟ ΚΑΘΗΓΗΤΩΝ</div>
+            <div class="card-desc">Ανακοινώσεις καθηγητών &amp; αυτόματη πλήρης οθόνη Εφημεριών με ήχο σε κάθε διάλειμμα.</div>
+            <div class="card-pill pill-teachers">Άνοιγμα Καθηγητών &rarr;</div>
         </a>
 
         <a href="admin.html" class="portal-card card-admin">
             <span class="card-icon">⚙️</span>
             <div class="card-title">ΠΙΝΑΚΑΣ ΔΙΑΧΕΙΡΙΣΗΣ</div>
-            <div class="card-desc">Διαχείριση ανακοινώσεων, αλλαγές προγράμματος, ρυθμίσεις, θέματα και συναγερμός.</div>
+            <div class="card-desc">Διαχείριση ανακοινώσεων, αλλαγές προγράμματος, εφημερίες, ρυθμίσεις και συναγερμός.</div>
             <div class="card-pill pill-admin">Είσοδος Διαχειριστή &rarr;</div>
         </a>
     </div>
+
+    <label class="remember-bar" for="rememberScreenCheck" title="Αν είναι επιλεγμένο, η τηλεόραση θα ανοίγει αυτόματα στην οθόνη που επιλέξατε κάθε μέρα">
+        <input type="checkbox" id="rememberScreenCheck" checked>
+        <span>Θυμήσου την επιλογή οθόνης σε αυτή τη συσκευή (αυτόματη εκκίνηση κάθε μέρα)</span>
+    </label>
 
     <footer>
         <div>&copy; 1ο Πρότυπο Γυμνάσιο Μυτιλήνης «Βύρων Σιβολαπένκο»</div>
@@ -295,6 +428,85 @@
     </footer>
 
     <script>
+        (function () {
+            const AUTO_KEY = 'stc_auto_open_screen';
+            const ZONE_KEY = 'stc_device_screen_zone';
+            const rememberCheck = document.getElementById('rememberScreenCheck');
+            const banner = document.getElementById('autoOpenBanner');
+            const bannerText = document.getElementById('autoOpenText');
+            const nowBtn = document.getElementById('autoOpenNowBtn');
+            const cancelBtn = document.getElementById('autoOpenCancelBtn');
+            const zoneCards = document.querySelectorAll('a[data-screen-zone]');
+
+            const zoneMeta = {
+                entrance: { label: '📺 Οθόνη Εισόδου', url: 'display.html?screen=entrance' },
+                teachers: { label: '👨‍🏫 Γραφείο Καθηγητών', url: 'display.html?screen=teachers' }
+            };
+
+            let redirectTimer = null;
+
+            zoneCards.forEach((card) => {
+                card.addEventListener('click', () => {
+                    const zone = card.getAttribute('data-screen-zone');
+                    try {
+                        localStorage.setItem(ZONE_KEY, zone);
+                        if (rememberCheck && rememberCheck.checked) {
+                            localStorage.setItem(AUTO_KEY, zone);
+                        } else {
+                            localStorage.removeItem(AUTO_KEY);
+                        }
+                    } catch (e) {}
+                });
+            });
+
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('choose') === '1') {
+                try { localStorage.removeItem(AUTO_KEY); } catch (e) {}
+                return;
+            }
+
+            let savedAuto = '';
+            try { savedAuto = (localStorage.getItem(AUTO_KEY) || '').trim().toLowerCase(); } catch (e) {}
+
+            if (savedAuto && zoneMeta[savedAuto] && banner && bannerText) {
+                const target = zoneMeta[savedAuto];
+                let secondsLeft = 4;
+                const renderCountdown = () => {
+                    bannerText.textContent = `Αυτόματο άνοιγμα: ${target.label} σε ${secondsLeft} δευτ...`;
+                };
+                renderCountdown();
+                banner.classList.add('visible');
+
+                redirectTimer = setInterval(() => {
+                    secondsLeft--;
+                    if (secondsLeft <= 0) {
+                        clearInterval(redirectTimer);
+                        window.location.replace(target.url);
+                    } else {
+                        renderCountdown();
+                    }
+                }, 1000);
+
+                if (nowBtn) {
+                    nowBtn.addEventListener('click', () => {
+                        if (redirectTimer) clearInterval(redirectTimer);
+                        window.location.replace(target.url);
+                    });
+                }
+
+                if (cancelBtn) {
+                    cancelBtn.addEventListener('click', () => {
+                        if (redirectTimer) clearInterval(redirectTimer);
+                        banner.classList.remove('visible');
+                        try {
+                            localStorage.removeItem(AUTO_KEY);
+                            localStorage.removeItem(ZONE_KEY);
+                        } catch (e) {}
+                    });
+                }
+            }
+        })();
+
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
             window.addEventListener('load', () => {
                 navigator.serviceWorker.register('./sw.js').catch(() => {});
