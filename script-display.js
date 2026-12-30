@@ -27,8 +27,41 @@ const IS_MINI_PREVIEW = new URLSearchParams(window.location.search).get('preview
 // ===================================================
 
 let greekTimeBaseWallMs = null;
+let greekTimeBaseUtcMs = null;
 let greekTimeBaseMonotonicMs = null;
 let greekTimeSyncSource = 'pending';
+
+function getSyncedUtcMs() {
+    if (greekTimeBaseUtcMs === null) return Date.now();
+    const elapsed = getMonotonicMs() - greekTimeBaseMonotonicMs;
+    return Math.round(greekTimeBaseUtcMs + elapsed);
+}
+
+function setSyncedTimeFromUtc(utcMs, sourceLabel) {
+    if (!utcMs || isNaN(utcMs)) return false;
+    const monoNow = getMonotonicMs();
+    greekTimeBaseUtcMs = utcMs;
+    greekTimeBaseWallMs = utcMsToGreekWallMs(utcMs);
+    greekTimeBaseMonotonicMs = monoNow;
+    greekTimeSyncSource = sourceLabel;
+    console.log(`🕒 Greek official network time synchronized via ${sourceLabel}: ${new Date(greekTimeBaseWallMs).toISOString().replace('T', ' ').slice(0, 19)}`);
+    if (typeof updateClock === 'function') updateClock();
+    return true;
+}
+
+// Safe fetch helper that works on legacy Samsung/Panasonic Smart TVs without AbortController
+async function fetchSafeTimeout(url, options = {}, timeoutMs = 6000) {
+    if (typeof AbortController !== 'undefined') {
+        const ctrl = new AbortController();
+        const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+        try {
+            return await fetch(url, { ...options, signal: ctrl.signal });
+        } finally {
+            clearTimeout(tid);
+        }
+    }
+    return await fetch(url, options);
+}
 
 // Official EU / Greek Daylight Saving Time rule:
 // - Starts: Last Sunday of March at 01:00 UTC (clocks move forward to UTC+3)
@@ -96,17 +129,27 @@ function getGreekNow() {
 
 async function syncGreekNetworkTime() {
     const monoStart = getMonotonicMs();
-    
-    // Method 1: Dedicated Europe/Athens time API
+
+    // Method 1 (Primary & Most Reliable on Smart TVs): Same-origin HTTP Date header (no CORS/third-party TLS issues)
     try {
-        const ctrl = new AbortController();
-        const tid = setTimeout(() => ctrl.abort(), 4000);
-        const res = await fetch('https://timeapi.io/api/time/current/zone?timeZone=Europe/Athens', {
-            signal: ctrl.signal,
-            cache: 'no-store'
-        });
-        clearTimeout(tid);
-        if (res.ok) {
+        const res = await fetchSafeTimeout(`version.json?t=${Date.now()}`, { cache: 'no-store' }, 5000);
+        const serverDateHeader = res && res.headers ? res.headers.get('date') : null;
+        if (serverDateHeader) {
+            const serverUtcMs = Date.parse(serverDateHeader);
+            if (!isNaN(serverUtcMs) && serverUtcMs > 1700000000000) {
+                const latency = Math.max(0, (getMonotonicMs() - monoStart) / 2);
+                setSyncedTimeFromUtc(serverUtcMs + latency, 'server_http_date');
+                return true;
+            }
+        }
+    } catch (e) {
+        // try Method 2
+    }
+
+    // Method 2: Dedicated Europe/Athens time API
+    try {
+        const res = await fetchSafeTimeout('https://timeapi.io/api/time/current/zone?timeZone=Europe/Athens', { cache: 'no-store' }, 5000);
+        if (res && res.ok) {
             const data = await res.json();
             if (data && data.year && data.month && data.day && data.hour !== undefined) {
                 const monoEnd = getMonotonicMs();
@@ -120,54 +163,48 @@ async function syncGreekNetworkTime() {
                     data.seconds || 0,
                     data.milliSeconds || 0
                 ) + latency;
-                
+                const offsetHrs = getGreekUtcOffsetHours(wallMs - 2 * 3600000);
                 greekTimeBaseWallMs = wallMs;
+                greekTimeBaseUtcMs = wallMs - (offsetHrs * 3600000);
                 greekTimeBaseMonotonicMs = monoEnd;
                 greekTimeSyncSource = 'timeapi.io (Europe/Athens)';
-                console.log(`🕒 Greek official network time synchronized via ${greekTimeSyncSource}: ${data.hour}:${String(data.minute).padStart(2,'0')}:${String(data.seconds).padStart(2,'0')} (DST: ${data.dstActive})`);
+                console.log(`🕒 Greek official network time synchronized via ${greekTimeSyncSource}: ${data.hour}:${String(data.minute).padStart(2,'0')}:${String(data.seconds).padStart(2,'0')}`);
                 if (typeof updateClock === 'function') updateClock();
                 return true;
             }
         }
     } catch (e) {
-        // try Method 2
+        // try Method 3
     }
-    
-    // Method 2: Server HTTP Date header (GitHub Pages / same-origin)
+
+    // Method 3: Open-Meteo API HTTP Date header (already reachable on Samsung/Panasonic TVs)
     try {
-        const ctrl = new AbortController();
-        const tid = setTimeout(() => ctrl.abort(), 4000);
-        const res = await fetch(`version.json?t=${Date.now()}`, {
-            signal: ctrl.signal,
-            cache: 'no-store'
-        });
-        clearTimeout(tid);
-        const serverDateHeader = res.headers.get('date');
-        if (serverDateHeader) {
-            const serverUtcMs = Date.parse(serverDateHeader);
-            if (!isNaN(serverUtcMs)) {
-                const monoEnd = getMonotonicMs();
-                const latency = Math.max(0, (monoEnd - monoStart) / 2);
-                const wallMs = utcMsToGreekWallMs(serverUtcMs + latency);
-                
-                greekTimeBaseWallMs = wallMs;
-                greekTimeBaseMonotonicMs = monoEnd;
-                greekTimeSyncSource = 'server_http_date';
-                console.log(`🕒 Greek official network time synchronized via server HTTP Date: ${new Date(wallMs).toISOString()}`);
-                if (typeof updateClock === 'function') updateClock();
+        const res = await fetchSafeTimeout(`https://api.open-meteo.com/v1/forecast?latitude=39.11&longitude=26.55&current_weather=true&_t=${Date.now()}`, {}, 5000);
+        const dateHdr = res && res.headers ? res.headers.get('date') : null;
+        if (dateHdr) {
+            const utcMs = Date.parse(dateHdr);
+            if (!isNaN(utcMs) && utcMs > 1700000000000) {
+                const latency = Math.max(0, (getMonotonicMs() - monoStart) / 2);
+                setSyncedTimeFromUtc(utcMs + latency, 'open_meteo_http_date');
                 return true;
             }
         }
     } catch (e) {
-        // Method 2 failed
+        // Method 3 failed
     }
-    
-    // Fallback: If network unreachable, calculate from local hardware clock with Greek DST
+
+    // Fallback: If completely offline, calculate from local hardware clock with Greek DST & retry shortly
     if (greekTimeBaseWallMs === null) {
-        greekTimeBaseWallMs = utcMsToGreekWallMs(Date.now());
+        greekTimeBaseUtcMs = Date.now();
+        greekTimeBaseWallMs = utcMsToGreekWallMs(greekTimeBaseUtcMs);
         greekTimeBaseMonotonicMs = getMonotonicMs();
         greekTimeSyncSource = 'local_dst_fallback';
     }
+    setTimeout(() => {
+        if (greekTimeSyncSource === 'local_dst_fallback' && navigator.onLine) {
+            syncGreekNetworkTime();
+        }
+    }, 15000);
     return false;
 }
 
@@ -2203,6 +2240,13 @@ async function updateWeather(city) {
         // 2. Weather: Current temperature + daily min/max (single request)
         const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true&daily=temperature_2m_max,temperature_2m_min&timezone=Europe%2FAthens&forecast_days=1&_t=${Date.now()}`;
         const weatherRes = await fetch(weatherUrl);
+        if ((greekTimeSyncSource === 'local_dst_fallback' || greekTimeSyncSource === 'pending') && weatherRes && weatherRes.headers) {
+            const wDate = weatherRes.headers.get('date');
+            if (wDate) {
+                const wUtc = Date.parse(wDate);
+                if (!isNaN(wUtc) && wUtc > 1700000000000) setSyncedTimeFromUtc(wUtc, 'weather_http_date');
+            }
+        }
         const weatherData = await weatherRes.json();
 
         if (weatherData.current_weather) {
@@ -3382,6 +3426,7 @@ async function sendScreenHeartbeat() {
             : isAmbientCurrentlyActive
             ? '🌙 Ambient Mode'
             : (curSlide ? getFriendlySlideTitle(curSlide) : 'Αναμονή...');
+        const syncedUtc = getSyncedUtcMs();
         const payload = {
             id: myScreenId,
             defaultName: detectDeviceFriendlyName(),
@@ -3391,8 +3436,8 @@ async function sendScreenHeartbeat() {
             currentSlideIndex: slides && slides.length > 0 ? (currentIndex + 1) : 0,
             totalSlides: slides ? slides.length : 0,
             isPinned: remotePinned,
-            lastSeenMs: Date.now(),
-            lastSeenIso: new Date().toISOString()
+            lastSeenMs: syncedUtc,
+            lastSeenIso: new Date(syncedUtc).toISOString()
         };
         await setDoc(doc(db, 'settings', 'screensRegistry'), {
             devices: { [myScreenId]: payload }
@@ -3404,20 +3449,29 @@ async function sendScreenHeartbeat() {
 
 function initScreenTelemetryAndRemote() {
     myScreenId = getOrCreateScreenId();
-    lastHandledRemoteTs = Date.now();
+    let remoteBaselineCaptured = false;
+    lastHandledRemoteTs = 0;
 
     // Send initial heartbeat shortly after boot, then every 60s (skip inside Admin Mini-Monitor)
     if (!IS_MINI_PREVIEW) {
-        setTimeout(sendScreenHeartbeat, 3000);
+        setTimeout(sendScreenHeartbeat, 3500);
         setInterval(() => {
             if (!document.hidden) sendScreenHeartbeat();
         }, 60000);
     }
 
-    // Listen for live remote control commands from Admin
+    // Listen for live remote control commands from Admin (immune to TV BIOS clock drift!)
     onSnapshot(doc(db, 'settings', 'remoteControl'), (docSnap) => {
-        if (!docSnap.exists()) return;
+        if (!docSnap.exists()) {
+            remoteBaselineCaptured = true;
+            return;
+        }
         const cmd = docSnap.data();
+        if (!remoteBaselineCaptured) {
+            remoteBaselineCaptured = true;
+            lastHandledRemoteTs = (cmd && cmd.ts) ? cmd.ts : 0;
+            return;
+        }
         if (!cmd || !cmd.ts || cmd.ts <= lastHandledRemoteTs) return;
         if (cmd.target !== 'all' && cmd.target !== myScreenId) return;
 
@@ -3454,7 +3508,7 @@ function initScreenTelemetryAndRemote() {
 // the page reloads with a cache-busting URL. A localStorage guard prevents
 // repeated reloads if version.json was updated but script files were not.
 // ===================================================
-const APP_VERSION = '2026_AURORA_V42';
+const APP_VERSION = '2026_AURORA_V43';
 
 async function checkForAppUpdate() {
     try {

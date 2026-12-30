@@ -3680,6 +3680,195 @@ body.fullscreen-mode .slide-hud-pill {
     white-space: nowrap;
 }
 
+/* ===================================================
+   TV POLISH: CLEAN STATUS STRIP, OVERSCAN SAFETY,
+   720p SMART TV COMPACT LAYOUT & CURSOR AUTO-HIDE
+   =================================================== */
+body.hide-cursor,
+body.hide-cursor * {
+    cursor: none !important;
+}
+
+/* Reserve a clean 24px status strip between content/iframes and ticker so 4/5 HUD & credit never overlap websites */
+body.aurora-glass-body .display-content {
+    top: 126px !important;
+    bottom: 102px !important;
+    height: calc(100vh - 228px) !important;
+}
+
+body.aurora-glass-body .framed-web {
+    top: 126px !important;
+    height: calc(100vh - 228px) !important;
+}
+
+body.aurora-glass-body .slide-hud-pill {
+    left: 2.4vw;
+    bottom: 77px;
+    padding: 0.16rem 0.65rem;
+    border-radius: 999px;
+}
+
+body.aurora-glass-body .slide-hud-counter {
+    font-size: 0.78rem;
+}
+
+body.aurora-glass-body .slide-hud-next {
+    font-size: 0.78rem;
+}
+
+.aurora-credit-watermark {
+    position: fixed;
+    bottom: 78px;
+    right: 2.4vw;
+    z-index: 45000;
+    font-size: 0.76rem;
+    color: rgba(255, 255, 255, 0.72);
+    text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.85);
+    pointer-events: none;
+    font-weight: 700;
+    line-height: 1;
+}
+
+body.fullscreen-mode .aurora-credit-watermark {
+    bottom: 10px;
+}
+
+/* Overscan-safe bottom progress bar (visible even on Samsung/LG TVs with 1-2% edge overscan) */
+body.aurora-glass-body .slide-progress-track {
+    left: 2.4vw;
+    right: 2.4vw;
+    bottom: 5px;
+    height: 3px;
+    border-radius: 999px;
+}
+
+body.aurora-glass-body #tickerContainer {
+    bottom: 13px !important;
+    height: 60px !important;
+}
+
+/* Fallback higher-contrast glass backgrounds for older Smart TV browsers without backdrop-filter */
+@supports not ((backdrop-filter: blur(2px)) or (-webkit-backdrop-filter: blur(2px))) {
+    body.aurora-glass-body .aurora-schedule-pill,
+    body.aurora-glass-body .aurora-clock-card {
+        background: rgba(8, 20, 48, 0.88) !important;
+    }
+    body.aurora-glass-body #tickerContainer {
+        background: rgba(6, 16, 40, 0.94) !important;
+    }
+}
+
+/* 720p Smart TV Compact Mode (e.g. Samsung Tizen / Panasonic browsers at 1280x720 CSS viewport) */
+@media (max-height: 820px), (max-width: 1366px) {
+    body.aurora-glass-body .display-header {
+        height: 88px !important;
+        padding: 0.4rem 2.2vw !important;
+    }
+
+    body.aurora-glass-body .logo {
+        height: 36px !important;
+        max-width: 88px !important;
+    }
+
+    body.aurora-glass-body .aurora-logo-badge {
+        padding: 4px 6px !important;
+    }
+
+    .santa-hat-overlay {
+        width: 40px !important;
+        top: -16px !important;
+        left: -15px !important;
+    }
+
+    body.aurora-glass-body .school-title-line1 {
+        font-size: 0.96rem !important;
+    }
+    body.aurora-glass-body .school-title-line2 {
+        font-size: 0.86rem !important;
+    }
+    body.aurora-glass-body .school-title-line3 {
+        font-size: 0.78rem !important;
+    }
+
+    body.aurora-glass-body .aurora-schedule-pill {
+        padding: 0.35rem 0.95rem !important;
+        border-radius: 16px !important;
+        min-width: 280px !important;
+    }
+
+    body.aurora-glass-body .aurora-sched-line1 {
+        font-size: 0.9rem !important;
+    }
+    body.aurora-glass-body .aurora-sched-line2 {
+        font-size: 0.8rem !important;
+    }
+
+    body.aurora-glass-body .aurora-clock-card {
+        padding: 0.3rem 0.85rem !important;
+        border-radius: 16px !important;
+    }
+
+    body.aurora-glass-body #clock {
+        font-size: 2.05rem !important;
+    }
+
+    body.aurora-glass-body #date.aurora-date,
+    body.aurora-glass-body #weather.aurora-weather {
+        font-size: 0.78rem !important;
+        margin-top: 0.05rem !important;
+    }
+
+    body.aurora-glass-body .display-content {
+        top: 88px !important;
+        bottom: 84px !important;
+        height: calc(100vh - 172px) !important;
+    }
+
+    body.aurora-glass-body .framed-web {
+        top: 88px !important;
+        height: calc(100vh - 172px) !important;
+    }
+
+    body.aurora-glass-body.no-ticker .display-content {
+        bottom: 14px !important;
+        height: calc(100vh - 102px) !important;
+    }
+
+    body.aurora-glass-body #tickerContainer {
+        bottom: 12px !important;
+        height: 48px !important;
+    }
+
+    body.aurora-glass-body #tickerContainer .ticker-label {
+        height: 36px !important;
+        font-size: 0.95rem !important;
+        padding: 0 1.1rem !important;
+    }
+
+    body.aurora-glass-body .ticker-director-message {
+        font-size: 1.2rem !important;
+    }
+
+    body.aurora-glass-body .slide-hud-pill {
+        bottom: 62px !important;
+        padding: 0.12rem 0.55rem !important;
+    }
+
+    .aurora-credit-watermark {
+        bottom: 64px !important;
+        font-size: 0.7rem !important;
+    }
+
+    body.aurora-glass-body .slide-progress-track {
+        bottom: 5px !important;
+    }
+
+    .break-ending-banner {
+        top: 94px !important;
+    }
+}
+
+
 
 
 

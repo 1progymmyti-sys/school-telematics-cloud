@@ -7,7 +7,7 @@
     <title>School Telematics - Οθόνη Προβολής</title>
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#040b1e">
-    <link rel="stylesheet" href="style.css?v=2026_AURORA_V42">
+    <link rel="stylesheet" href="style.css?v=2026_AURORA_V43">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
@@ -108,7 +108,7 @@
     </div>
 
     <!-- MAIN SCRIPT CLOUD VERSION (MODULE) -->
-    <script type="module" src="script-display.js?v=2026_AURORA_V42"></script>
+    <script type="module" src="script-display.js?v=2026_AURORA_V43"></script>
 
     <style>
         /* Fix for banner - full width */
@@ -497,10 +497,25 @@
                 navigator.serviceWorker.register('./sw.js').catch(() => {});
             });
         }
+
+        // Auto-hide idle mouse cursor on Smart TVs after 4 seconds of inactivity
+        (function initAutoHideCursor() {
+            let cursorTimer = null;
+            function resetCursor() {
+                document.body.classList.remove('hide-cursor');
+                if (cursorTimer) clearTimeout(cursorTimer);
+                cursorTimer = setTimeout(() => {
+                    document.body.classList.add('hide-cursor');
+                }, 4000);
+            }
+            ['mousemove', 'mousedown', 'pointermove'].forEach(evt => {
+                document.addEventListener(evt, resetCursor, { passive: true });
+            });
+            resetCursor();
+        })();
     </script>
 
-    <div
-        style="position: fixed; bottom: 74px; right: 15px; z-index: 50000; font-size: 0.8rem; color: rgba(255,255,255,0.7); text-shadow: 1px 1px 2px rgba(0,0,0,0.8); pointer-events: none; font-weight: bold;">
+    <div class="aurora-credit-watermark">
         ΚΑΤΑΣΚΕΥΗ: Ε. ΒΑΛΑΚΟΣ with Antigravity
     </div>
 </body>
