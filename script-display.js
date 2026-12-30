@@ -1947,12 +1947,254 @@ function updateScheduleStatus() {
             displayEl.innerHTML = newHtml;
         }
 
-        // A3: Break-Ending Banner & Out-of-Hours Ambient Mode
+        // A3: Break-Ending Banner & Out-of-Hours Ambient Mode + Teachers' Office Break-Duty Takeover
+        updateTeachersDutyBreakTakeover(activeSlot, nextSlot, currentSec, isWeekend, now);
         updateBreakEndingBanner(activeSlot, nextSlot, currentSec, isWeekend);
         updateAmbientMode(now, currentTime, isWeekend);
 
     } catch (e) {
         console.error("Schedule Error", e);
+    }
+}
+
+// ===================================================
+// TEACHERS' OFFICE BREAK-DUTY FULLSCREEN TAKEOVER
+// Runs ONLY on ?screen=teachers for the first 3 minutes (180s) of each break,
+// automatically pulling the day & shift teachers from the active duty_roster
+// announcement and playing a gentle 3-note chime on entry.
+// ===================================================
+const DUTY_BREAK_TAKEOVER_SEC = 180; // 3 minutes
+let activeDutyTakeoverKey = null;
+let isDutyTakeoverVisible = false;
+let demoDutyTakeoverStartMs = 0;
+
+function playDutyBreakChime() {
+    if (IS_MINI_PREVIEW || emergencyActive) return;
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!audioCtx) audioCtx = new AudioCtx();
+        if (audioCtx.state === 'suspended') {
+            audioCtx.resume().catch(() => {});
+        }
+        const now = audioCtx.currentTime;
+        [523.25, 659.25, 783.99].forEach((freq, i) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + i * 0.18);
+            gain.gain.setValueAtTime(0.001, now + i * 0.18);
+            gain.gain.exponentialRampToValueAtTime(0.2, now + i * 0.18 + 0.03);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.18 + 0.58);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now + i * 0.18);
+            osc.stop(now + i * 0.18 + 0.62);
+        });
+    } catch (e) {}
+}
+
+function getActiveDutyRosterData() {
+    if (!Array.isArray(allAnnouncements)) return null;
+    const item = allAnnouncements.find(a => a && a.mediaType === 'duty_roster' && !a.isPaused && a.extraData);
+    if (!item) return null;
+    try {
+        const parsed = JSON.parse(item.extraData);
+        if (parsed && Array.isArray(parsed.rows) && parsed.rows.length > 0) return parsed;
+    } catch (e) {}
+    return null;
+}
+
+function fitDutyTakeoverNames(rootEl) {
+    if (!rootEl) return;
+    rootEl.querySelectorAll('.duty-takeover-name').forEach(el => {
+        el.style.removeProperty('font-size');
+        const availW = el.clientWidth;
+        if (!availW || availW <= 0) return;
+        if (el.scrollWidth > availW + 1) {
+            let fs = parseFloat(window.getComputedStyle(el).fontSize) || 44;
+            const ratio = availW / Math.max(1, el.scrollWidth);
+            fs = Math.max(16, fs * ratio * 0.95);
+            el.style.setProperty('font-size', `${fs.toFixed(1)}px`, 'important');
+            let guard = 0;
+            while (el.scrollWidth > el.clientWidth + 1 && fs > 16 && guard < 12) {
+                fs = Math.max(16, fs * 0.93);
+                el.style.setProperty('font-size', `${fs.toFixed(1)}px`, 'important');
+                guard++;
+            }
+        }
+    });
+}
+
+function hideDutyBreakTakeover() {
+    const el = document.getElementById('dutyBreakTakeover');
+    if (el && el.style.display !== 'none') {
+        el.style.display = 'none';
+    }
+    if (isDutyTakeoverVisible) {
+        isDutyTakeoverVisible = false;
+        activeDutyTakeoverKey = null;
+    }
+}
+
+function updateTeachersDutyBreakTakeover(activeSlot, nextSlot, currentSec, isWeekend, now) {
+    const overlayEl = document.getElementById('dutyBreakTakeover');
+    if (!overlayEl) return;
+
+    if (emergencyActive) {
+        hideDutyBreakTakeover();
+        return;
+    }
+
+    const screenParam = (new URLSearchParams(window.location.search).get('screen') || '').trim().toLowerCase();
+    const isTeachersScreen = screenParam === 'teachers';
+    const isDemoMode = Boolean(window._auroraDemoDutyTakeover);
+
+    if (!isTeachersScreen && !isDemoMode) {
+        hideDutyBreakTakeover();
+        return;
+    }
+
+    const roster = getActiveDutyRosterData();
+    if (!roster) {
+        hideDutyBreakTakeover();
+        return;
+    }
+
+    let shiftNum = 1;
+    let slotName = '';
+    let slotRange = '';
+    let nextLabel = '';
+    let remTakeoverSec = 0;
+    let windowTotalSec = DUTY_BREAK_TAKEOVER_SEC;
+    let takeoverKey = '';
+    let targetDow = now.getDay();
+
+    if (isDemoMode) {
+        if (targetDow < 1 || targetDow > 5) targetDow = 3; // fallback Wed if tested on weekend
+        shiftNum = (window._auroraDemoDutyShift === 2) ? 2 : 1;
+        slotName = shiftNum === 1 ? '2ο Διάλειμμα' : '4ο Διάλειμμα';
+        slotRange = shiftNum === 1 ? '09:35 – 09:45' : '11:25 – 11:35';
+        nextLabel = shiftNum === 1 ? '3η Διδακτική Ώρα στις 09:45' : '5η Διδακτική Ώρα στις 11:35';
+        const elapsedDemo = Math.floor((Date.now() - demoDutyTakeoverStartMs) / 1000);
+        remTakeoverSec = Math.max(0, DUTY_BREAK_TAKEOVER_SEC - elapsedDemo);
+        if (remTakeoverSec <= 0) {
+            window._auroraDemoDutyTakeover = false;
+            hideDutyBreakTakeover();
+            return;
+        }
+        takeoverKey = `demo_${targetDow}_s${shiftNum}`;
+    } else {
+        if (isWeekend || !activeSlot || activeSlot.type !== 'break') {
+            hideDutyBreakTakeover();
+            return;
+        }
+        const breakStartSec = activeSlot.startTotal * 60;
+        const breakEndSec = activeSlot.endTotal * 60;
+        const breakDurSec = Math.max(1, breakEndSec - breakStartSec);
+        windowTotalSec = Math.min(DUTY_BREAK_TAKEOVER_SEC, breakDurSec);
+        const elapsedSec = currentSec - breakStartSec;
+        if (elapsedSec < 0 || elapsedSec >= windowTotalSec) {
+            hideDutyBreakTakeover();
+            return;
+        }
+        remTakeoverSec = windowTotalSec - elapsedSec;
+        // Breaks starting before 10:45 belong to 1η Βάρδια (Έναρξη - 10:40); 10:45+ belong to 2η Βάρδια (11:20 - Λήξη)
+        shiftNum = activeSlot.startTotal < 645 ? 1 : 2;
+        slotName = activeSlot.name || 'Διάλειμμα';
+        slotRange = `${activeSlot.start} – ${activeSlot.end}`;
+        nextLabel = nextSlot ? `${nextSlot.name} στις ${nextSlot.start}` : 'Συνέχεια Προγράμματος';
+        takeoverKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}_${activeSlot.start}_s${shiftNum}`;
+    }
+
+    const dayRow = roster.rows.find(r => r.day === targetDow);
+    if (!dayRow) {
+        hideDutyBreakTakeover();
+        return;
+    }
+
+    const duty = shiftNum === 1 ? (dayRow.s1 || {}) : (dayRow.s2 || {});
+    const esc = (str) => String(str || '').trim().replace(/</g, '&lt;') || '—';
+    const upName = esc(duty.up);
+    const yardName = esc(duty.yard);
+    const fieldName = esc(duty.field);
+
+    // If all 3 positions are empty for this shift, skip takeover
+    if (upName === '—' && yardName === '—' && fieldName === '—') {
+        hideDutyBreakTakeover();
+        return;
+    }
+
+    const hStr = String(now.getHours()).padStart(2, '0');
+    const mStr = String(now.getMinutes()).padStart(2, '0');
+    const mm = String(Math.floor(remTakeoverSec / 60)).padStart(2, '0');
+    const ss = String(remTakeoverSec % 60).padStart(2, '0');
+    const pct = Math.max(2, Math.min(100, Math.round((remTakeoverSec / Math.max(1, windowTotalSec)) * 100)));
+
+    if (!isDutyTakeoverVisible || activeDutyTakeoverKey !== takeoverKey) {
+        activeDutyTakeoverKey = takeoverKey;
+        isDutyTakeoverVisible = true;
+
+        const shiftLabel = shiftNum === 1
+            ? '☀️ 1η Βάρδια (Έναρξη – 10:40)'
+            : '🌤️ 2η Βάρδια (11:20 – Λήξη)';
+
+        overlayEl.className = `duty-break-takeover ${shiftNum === 1 ? 'duty-shift-1' : 'duty-shift-2'}`;
+        overlayEl.innerHTML = `
+            <div class="duty-takeover-topbar">
+                <div class="duty-takeover-badge">
+                    <span class="duty-bell-anim">🔔</span>
+                    <span>ΕΦΗΜΕΡΙΑ ΔΙΑΛΕΙΜΜΑΤΟΣ • ΓΡΑΦΕΙΟ ΚΑΘΗΓΗΤΩΝ</span>
+                </div>
+                <div class="duty-takeover-meta">
+                    <span class="duty-takeover-slot">${esc(dayRow.name)} • ${esc(slotName)} (${esc(slotRange)})</span>
+                    <span id="dutyTakeoverClock" class="duty-takeover-clock">${hStr}:${mStr}</span>
+                </div>
+            </div>
+
+            <div class="duty-takeover-center">
+                <div>
+                    <h1 class="duty-takeover-heading">ΕΦΗΜΕΡΕΥΟΝΤΕΣ ΤΩΡΑ</h1>
+                    <div class="duty-takeover-shift-pill">${shiftLabel}</div>
+                </div>
+                <div class="duty-takeover-grid">
+                    <div class="duty-takeover-card">
+                        <div class="duty-takeover-zone duty-zone-up">🏢 ΠΑΝΩ</div>
+                        <div class="duty-takeover-name">${upName}</div>
+                    </div>
+                    <div class="duty-takeover-card duty-card-yard">
+                        <div class="duty-takeover-zone duty-zone-yard">🌳 ΑΥΛΗ</div>
+                        <div class="duty-takeover-name">${yardName}</div>
+                    </div>
+                    <div class="duty-takeover-card">
+                        <div class="duty-takeover-zone duty-zone-field">⚽ ΓΗΠΕΔΟ</div>
+                        <div class="duty-takeover-name">${fieldName}</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="duty-takeover-footer">
+                <div class="duty-takeover-footrow">
+                    <span>⏳ Επιστροφή στις ανακοινώσεις σε <strong id="dutyTakeoverCountdown" style="color:#fde047; font-variant-numeric:tabular-nums;">${mm}:${ss}</strong></span>
+                    <span style="color:#a5f3fc;">Ακολουθεί: ${esc(nextLabel)}</span>
+                </div>
+                <div class="duty-takeover-bar-track">
+                    <div id="dutyTakeoverBarFill" class="duty-takeover-bar-fill" style="width: ${pct}%;"></div>
+                </div>
+            </div>
+        `;
+        overlayEl.style.display = 'flex';
+        playDutyBreakChime();
+        requestAnimationFrame(() => fitDutyTakeoverNames(overlayEl));
+        setTimeout(() => fitDutyTakeoverNames(overlayEl), 80);
+    } else {
+        // Lightweight per-second update without re-triggering entrance animation
+        const clk = document.getElementById('dutyTakeoverClock');
+        const cd = document.getElementById('dutyTakeoverCountdown');
+        const bar = document.getElementById('dutyTakeoverBarFill');
+        if (clk) clk.textContent = `${hStr}:${mStr}`;
+        if (cd) cd.textContent = `${mm}:${ss}`;
+        if (bar) bar.style.width = `${pct}%`;
     }
 }
 
@@ -1964,7 +2206,7 @@ function updateBreakEndingBanner(activeSlot, nextSlot, currentSec, isWeekend) {
     const ambientVisible = ambientEl && ambientEl.style.display === 'flex';
     const breakAlertAllowed = currentSettings.breakAlertEnabled !== false;
 
-    if (emergencyActive || ambientVisible) {
+    if (emergencyActive || ambientVisible || isDutyTakeoverVisible) {
         bannerEl.style.display = 'none';
         return;
     }
@@ -2308,6 +2550,7 @@ function activateEmergency(msg) {
     emergencyActive = true;
     if (timer) clearTimeout(timer);
     hideSlideProgressHud();
+    hideDutyBreakTakeover();
     const breakEl = document.getElementById('breakEndingBanner');
     if (breakEl) breakEl.style.display = 'none';
     const ambientEl = document.getElementById('ambientOverlay');
@@ -3123,6 +3366,9 @@ function renderSlide(item) {
 }
 
 function autoFitSlideText() {
+    if (isDutyTakeoverVisible) {
+        fitDutyTakeoverNames(document.getElementById('dutyBreakTakeover'));
+    }
     const container = document.getElementById('slideContainer');
     if (!container) return;
 
@@ -3444,6 +3690,8 @@ async function sendScreenHeartbeat() {
         const curSlide = (slides && slides.length > 0 && slides[currentIndex]) ? slides[currentIndex] : null;
         const curTitle = emergencyActive
             ? '🚨 ΕΚΤΑΚΤΗ ΑΝΑΓΚΗ'
+            : isDutyTakeoverVisible
+            ? '🛡️ Εφημερία Διαλείμματος (Τώρα)'
             : isAmbientCurrentlyActive
             ? '🌙 Ambient Mode'
             : (curSlide ? getFriendlySlideTitle(curSlide) : 'Αναμονή...');
@@ -3529,7 +3777,7 @@ function initScreenTelemetryAndRemote() {
 // the page reloads with a cache-busting URL. A localStorage guard prevents
 // repeated reloads if version.json was updated but script files were not.
 // ===================================================
-const APP_VERSION = '2026_AURORA_V44';
+const APP_VERSION = '2026_AURORA_V45';
 
 async function checkForAppUpdate() {
     try {
@@ -3573,6 +3821,7 @@ if (!IS_MINI_PREVIEW && (location.hostname === 'localhost' || location.hostname 
             <button type="button" data-demo="break2m" class="aurora-demo-btn">🔔 Διάλειμμα 2'</button>
             <button type="button" data-demo="ambient" class="aurora-demo-btn">🌙 Ambient</button>
             <button type="button" data-demo="offline" class="aurora-demo-btn">📡 Offline</button>
+            <button type="button" data-demo="duty_break" class="aurora-demo-btn">🛡️ Εφημερία Διαλ.</button>
             <button type="button" id="closeAuroraTestBar" title="Απόκρυψη μπάρας δοκιμής" style="background:transparent;border:none;color:#94a3b8;cursor:pointer;font-size:1rem;padding:0 6px;">✕</button>
         `;
         document.body.appendChild(bar);
@@ -3606,6 +3855,8 @@ if (!IS_MINI_PREVIEW && (location.hostname === 'localhost' || location.hostname 
                 const mode = btn.getAttribute('data-demo');
 
                 if (mode === 'live') {
+                    window._auroraDemoDutyTakeover = false;
+                    hideDutyBreakTakeover();
                     window._auroraDemoOffline = false;
                     updateOfflineIndicator();
                     window._auroraDemoBreakBanner = false;
@@ -3631,6 +3882,19 @@ if (!IS_MINI_PREVIEW && (location.hostname === 'localhost' || location.hostname 
                 } else if (mode === 'offline') {
                     window._auroraDemoOffline = !window._auroraDemoOffline;
                     updateOfflineIndicator();
+                } else if (mode === 'duty_break') {
+                    if (window._auroraDemoDutyTakeover && window._auroraDemoDutyShift === 1) {
+                        window._auroraDemoDutyShift = 2;
+                        demoDutyTakeoverStartMs = Date.now();
+                    } else if (window._auroraDemoDutyTakeover && window._auroraDemoDutyShift === 2) {
+                        window._auroraDemoDutyTakeover = false;
+                        hideDutyBreakTakeover();
+                    } else {
+                        window._auroraDemoDutyTakeover = true;
+                        window._auroraDemoDutyShift = 1;
+                        demoDutyTakeoverStartMs = Date.now();
+                    }
+                    updateClock();
                 } else if (mode === 'rotation') {
                     window._auroraSimulateSchoolHours = true;
                     window._auroraSimulatedHHMM = '09:50';

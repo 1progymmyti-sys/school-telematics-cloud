@@ -3869,6 +3869,255 @@ body.aurora-glass-body #tickerContainer {
     }
 }
 
+/* ===================================================
+   TEACHERS' OFFICE BREAK-DUTY FULLSCREEN TAKEOVER
+   Triggered for 3 minutes when break bell rings (?screen=teachers only)
+   =================================================== */
+.duty-break-takeover {
+    position: fixed;
+    inset: 0;
+    z-index: 47000;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: clamp(1.25rem, 3.2vh, 2.5rem) clamp(1.6rem, 3.8vw, 3.5rem);
+    color: #f8fafc;
+    box-sizing: border-box;
+    animation: dutyTakeoverIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.duty-break-takeover.duty-shift-1 {
+    background:
+        radial-gradient(ellipse 80% 60% at 50% 10%, rgba(14, 165, 233, 0.4), transparent 65%),
+        radial-gradient(ellipse 65% 55% at 15% 85%, rgba(245, 158, 11, 0.24), transparent 60%),
+        linear-gradient(165deg, #041028 0%, #081c42 52%, #030a1a 100%);
+}
+
+.duty-break-takeover.duty-shift-2 {
+    background:
+        radial-gradient(ellipse 80% 60% at 50% 10%, rgba(168, 85, 247, 0.4), transparent 65%),
+        radial-gradient(ellipse 65% 55% at 85% 85%, rgba(245, 158, 11, 0.24), transparent 60%),
+        linear-gradient(165deg, #100826 0%, #1c1042 52%, #080418 100%);
+}
+
+@keyframes dutyTakeoverIn {
+    0%   { opacity: 0; transform: scale(1.03); }
+    100% { opacity: 1; transform: none; }
+}
+
+@keyframes dutyBellShake {
+    0%, 100% { transform: rotate(0deg); }
+    15%      { transform: rotate(15deg); }
+    30%      { transform: rotate(-12deg); }
+    45%      { transform: rotate(9deg); }
+    60%      { transform: rotate(-6deg); }
+    75%      { transform: rotate(3deg); }
+}
+
+.duty-takeover-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+.duty-takeover-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.45rem 1.25rem;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.24);
+    border: 1.5px solid rgba(251, 191, 36, 0.78);
+    color: #fef08a;
+    font-size: clamp(0.85rem, 1.2vw, 1.12rem);
+    font-weight: 900;
+    letter-spacing: 0.05em;
+}
+
+.duty-bell-anim {
+    display: inline-block;
+    animation: dutyBellShake 1.4s ease-in-out infinite;
+    transform-origin: top center;
+}
+
+.duty-takeover-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+}
+
+.duty-takeover-slot {
+    font-size: clamp(0.95rem, 1.3vw, 1.25rem);
+    font-weight: 700;
+    color: #e2e8f0;
+}
+
+.duty-takeover-clock {
+    padding: 0.35rem 0.95rem;
+    border-radius: 14px;
+    background: rgba(15, 23, 42, 0.62);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    font-size: clamp(1.4rem, 2.2vw, 2.15rem);
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    color: #ffffff;
+}
+
+.duty-takeover-center {
+    margin: auto 0;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: clamp(1.1rem, 2.6vh, 2.2rem);
+}
+
+.duty-takeover-heading {
+    margin: 0;
+    font-size: clamp(2.1rem, 4.4vw, 4.2rem);
+    font-weight: 900;
+    letter-spacing: -0.02em;
+    color: #ffffff;
+    text-shadow: 0 6px 26px rgba(0, 0, 0, 0.55);
+}
+
+.duty-takeover-shift-pill {
+    display: inline-block;
+    padding: 0.45rem 1.4rem;
+    border-radius: 999px;
+    font-size: clamp(0.98rem, 1.45vw, 1.35rem);
+    font-weight: 800;
+    margin-top: 0.4rem;
+}
+
+.duty-shift-1 .duty-takeover-shift-pill {
+    background: rgba(6, 182, 212, 0.24);
+    border: 1.5px solid rgba(103, 232, 249, 0.72);
+    color: #a5f3fc;
+}
+
+.duty-shift-2 .duty-takeover-shift-pill {
+    background: rgba(168, 85, 247, 0.26);
+    border: 1.5px solid rgba(216, 180, 254, 0.75);
+    color: #f3e8ff;
+}
+
+.duty-takeover-grid {
+    width: 100%;
+    max-width: 1480px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(1rem, 2vw, 2rem);
+}
+
+.duty-takeover-card {
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.05) 100%);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1.5px solid rgba(255, 255, 255, 0.28);
+    border-radius: 28px;
+    padding: clamp(1.4rem, 3.4vh, 2.8rem) clamp(1rem, 1.8vw, 1.6rem);
+    box-shadow: 0 22px 50px rgba(0, 0, 0, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.36);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+}
+
+.duty-takeover-card.duty-card-yard {
+    border-color: rgba(253, 224, 71, 0.58);
+}
+
+.duty-takeover-zone {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 1rem;
+    border-radius: 999px;
+    font-size: clamp(0.9rem, 1.25vw, 1.18rem);
+    font-weight: 900;
+    letter-spacing: 0.08em;
+    margin-bottom: clamp(0.85rem, 1.8vh, 1.4rem);
+}
+
+.duty-zone-up {
+    background: rgba(34, 211, 238, 0.22);
+    border: 1px solid rgba(103, 232, 249, 0.5);
+    color: #67e8f9;
+}
+
+.duty-zone-yard {
+    background: rgba(245, 158, 11, 0.26);
+    border: 1px solid rgba(251, 191, 36, 0.6);
+    color: #fde68a;
+}
+
+.duty-zone-field {
+    background: rgba(16, 185, 129, 0.22);
+    border: 1px solid rgba(52, 211, 153, 0.5);
+    color: #6ee7b7;
+}
+
+.duty-takeover-name {
+    width: 100%;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    font-size: clamp(1.9rem, 3.4vw, 3.4rem);
+    font-weight: 900;
+    letter-spacing: -0.01em;
+    color: #ffffff;
+    text-shadow: 0 5px 18px rgba(0, 0, 0, 0.5);
+    line-height: 1.15;
+}
+
+.duty-card-yard .duty-takeover-name {
+    color: #fef08a;
+}
+
+.duty-takeover-footer {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.duty-takeover-footrow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    font-size: clamp(0.9rem, 1.2vw, 1.15rem);
+    font-weight: 700;
+    color: #e2e8f0;
+}
+
+.duty-takeover-bar-track {
+    width: 100%;
+    height: 10px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    overflow: hidden;
+}
+
+.duty-takeover-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #f59e0b 0%, #fde047 50%, #22d3ee 100%);
+    transition: width 0.8s linear;
+}
+
+@supports not ((backdrop-filter: blur(2px)) or (-webkit-backdrop-filter: blur(2px))) {
+    .duty-takeover-card {
+        background: rgba(10, 22, 52, 0.92) !important;
+    }
+}
+
+
 
 
 
