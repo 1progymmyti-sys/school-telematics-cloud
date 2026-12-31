@@ -1792,7 +1792,10 @@ const BELL_SCHEDULE_PRESETS = {
 let schoolSchedule = BELL_SCHEDULE_PRESETS.normal.map(s => ({ ...s }));
 let activeBellPreset = 'normal';
 let lastActiveBellSlotKey = null;
+let lastActiveBellSlotType = null;
 let bellSlotInitialized = false;
+let lastPlayedTeachersBreakEndKey = null;
+let teachersBreakEndAudioUnlocked = false;
 
 function getBellScheduleRange() {
     if (!schoolSchedule || schoolSchedule.length === 0) return { firstStart: '08:00', lastEnd: '13:55' };
@@ -1833,6 +1836,63 @@ function applyBellScheduleSettings(s) {
     });
 
     updateScheduleStatus();
+}
+
+function unlockTeachersBreakEndAudio() {
+    if (teachersBreakEndAudioUnlocked || IS_MINI_PREVIEW) return;
+    if (getActiveScreenZone() !== 'teachers') return;
+    const audioEl = document.getElementById('teachersBreakEndAudio');
+    if (!audioEl) return;
+    try {
+        audioEl.muted = true;
+        const p = audioEl.play();
+        if (p && typeof p.then === 'function') {
+            p.then(() => {
+                audioEl.pause();
+                audioEl.currentTime = 0;
+                audioEl.muted = false;
+                teachersBreakEndAudioUnlocked = true;
+            }).catch(() => {
+                audioEl.muted = false;
+            });
+        } else {
+            audioEl.pause();
+            audioEl.currentTime = 0;
+            audioEl.muted = false;
+            teachersBreakEndAudioUnlocked = true;
+        }
+    } catch (e) {
+        try { audioEl.muted = false; } catch (_) {}
+    }
+}
+window.__unlockTeachersBreakEndAudio = unlockTeachersBreakEndAudio;
+
+if (!IS_MINI_PREVIEW) {
+    ['pointerdown', 'keydown'].forEach((evt) => {
+        document.addEventListener(evt, unlockTeachersBreakEndAudio, { once: true, passive: true });
+    });
+}
+
+function playTeachersBreakEndAudio(forceTest = false) {
+    if (!forceTest) {
+        if (IS_MINI_PREVIEW || emergencyActive) return;
+        if (getActiveScreenZone() !== 'teachers') return;
+    }
+    try {
+        const audioEl = document.getElementById('teachersBreakEndAudio') || new Audio('teachers-break-end.mp3');
+        audioEl.pause();
+        audioEl.currentTime = 0;
+        audioEl.muted = false;
+        audioEl.volume = 1.0;
+        const p = audioEl.play();
+        if (p && typeof p.catch === 'function') {
+            p.catch((err) => {
+                console.warn('Teachers break-end audio autoplay blocked:', err);
+            });
+        }
+    } catch (e) {
+        console.warn('Teachers break-end audio error:', e);
+    }
 }
 
 function playBellChime() {
@@ -1931,12 +1991,23 @@ function updateScheduleStatus() {
             }
         }
 
-        // Trigger gentle chime when transitioning between slots (after initial load)
+        // Trigger break-end audio (Teachers' Office only) or gentle chime when transitioning between slots
         const slotKey = activeSlot ? `${activeSlot.name}@${activeSlot.start}` : 'idle';
+        const slotType = activeSlot ? activeSlot.type : null;
         if (bellSlotInitialized && slotKey !== lastActiveBellSlotKey && slotKey !== 'idle') {
-            playBellChime();
+            const isBreakJustEnded = (lastActiveBellSlotType === 'break' && slotType === 'lesson');
+            if (isBreakJustEnded && getActiveScreenZone() === 'teachers') {
+                const todayKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}@${slotKey}`;
+                if (lastPlayedTeachersBreakEndKey !== todayKey) {
+                    lastPlayedTeachersBreakEndKey = todayKey;
+                    playTeachersBreakEndAudio(false);
+                }
+            } else {
+                playBellChime();
+            }
         }
         lastActiveBellSlotKey = slotKey;
+        lastActiveBellSlotType = slotType;
         bellSlotInitialized = true;
 
         let line1 = '';
@@ -3839,7 +3910,7 @@ function initScreenTelemetryAndRemote() {
 // the page reloads with a cache-busting URL. A localStorage guard prevents
 // repeated reloads if version.json was updated but script files were not.
 // ===================================================
-const APP_VERSION = '2026_AURORA_V49';
+const APP_VERSION = '2026_AURORA_V50';
 
 async function checkForAppUpdate() {
     try {
@@ -3884,6 +3955,7 @@ if (!IS_MINI_PREVIEW && (location.hostname === 'localhost' || location.hostname 
             <button type="button" data-demo="ambient" class="aurora-demo-btn">🌙 Ambient</button>
             <button type="button" data-demo="offline" class="aurora-demo-btn">📡 Offline</button>
             <button type="button" data-demo="duty_break" class="aurora-demo-btn">🛡️ Εφημερία Διαλ.</button>
+            <button type="button" data-demo="break_end_audio" class="aurora-demo-btn">🔊 Τέλος Διαλ.</button>
             <button type="button" id="closeAuroraTestBar" title="Απόκρυψη μπάρας δοκιμής" style="background:transparent;border:none;color:#94a3b8;cursor:pointer;font-size:1rem;padding:0 6px;">✕</button>
         `;
         document.body.appendChild(bar);
@@ -3957,6 +4029,8 @@ if (!IS_MINI_PREVIEW && (location.hostname === 'localhost' || location.hostname 
                         demoDutyTakeoverStartMs = Date.now();
                     }
                     updateClock();
+                } else if (mode === 'break_end_audio') {
+                    playTeachersBreakEndAudio(true);
                 } else if (mode === 'rotation') {
                     window._auroraSimulateSchoolHours = true;
                     window._auroraSimulatedHHMM = '09:50';

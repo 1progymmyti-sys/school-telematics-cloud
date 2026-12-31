@@ -7,7 +7,7 @@
     <title>School Telematics - Οθόνη Προβολής</title>
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#040b1e">
-    <link rel="stylesheet" href="style.css?v=2026_AURORA_V49">
+    <link rel="stylesheet" href="style.css?v=2026_AURORA_V50">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
@@ -111,7 +111,7 @@
     </div>
 
     <!-- MAIN SCRIPT CLOUD VERSION (MODULE) -->
-    <script type="module" src="script-display.js?v=2026_AURORA_V49"></script>
+    <script type="module" src="script-display.js?v=2026_AURORA_V50"></script>
 
     <style>
         /* Fix for banner - full width */
@@ -164,6 +164,9 @@
         tabindex="-1"
         style="position: fixed; bottom: 0; right: 0; width: 1px; height: 1px; opacity: 0.01; pointer-events: none; z-index: -1;">
     </video>
+
+    <!-- Teachers' Office Break-End Custom Audio (?screen=teachers only) -->
+    <audio id="teachersBreakEndAudio" src="teachers-break-end.mp3" preload="auto" style="display: none;"></audio>
 
     <!-- FullScreen Overlay (Large Screen Only) -->
     <div id="fullscreenOverlay" tabindex="0" role="button" aria-label="Κλικ για Πλήρη Οθόνη" style="
@@ -456,6 +459,9 @@
 
             if (window.__keepAwake) {
                 window.__keepAwake.activate(true);
+            }
+            if (window.__unlockTeachersBreakEndAudio) {
+                window.__unlockTeachersBreakEndAudio();
             }
         }
 
