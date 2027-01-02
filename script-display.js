@@ -2621,9 +2621,10 @@ async function updateWeather(city) {
         const weatherData = await weatherRes.json();
 
         if (weatherData.current_weather) {
-            const temp = Math.round(weatherData.current_weather.temperature);
+            let tempText = String(Math.round(weatherData.current_weather.temperature));
             const wmoCode = weatherData.current_weather.weathercode;
-            const weatherInfo = getWeatherDescription(wmoCode);
+            let weatherIcon = getWeatherDescription(wmoCode).icon;
+            let sourcePrefix = 'Πρόγν. ';
 
             let rangeHtml = '';
             const minArr = weatherData.daily && weatherData.daily.temperature_2m_min;
@@ -2634,8 +2635,39 @@ async function updateWeather(city) {
                 rangeHtml = ` <span class="aurora-weather-range">(${tMin}°–${tMax}°)</span>`;
             }
 
+            // If city is Mytilene, prefer the school's OWN live Davis Vantage Pro2 station
+            // so the header temperature matches the Weather Station slide 100% with zero discrepancy
+            const isMytilene = /μυτιλ|mytil/i.test(`${city} ${name}`);
+            if (isMytilene) {
+                try {
+                    const stRes = await fetchSafeTimeout(`https://school-meteo-aurora.pages.dev/api/weather?_t=${Date.now()}`, {}, 4500);
+                    if (stRes && stRes.ok) {
+                        const stJson = await stRes.json();
+                        const sd = stJson && stJson.data;
+                        const stTemp = sd ? parseFloat(String(sd.temperature || '').replace(',', '.')) : NaN;
+                        if (!isNaN(stTemp)) {
+                            tempText = stTemp.toFixed(1).replace('.', ',');
+                            sourcePrefix = '';
+                            const stLo = parseFloat(String(sd.loTemp || '').replace(',', '.'));
+                            const stHi = parseFloat(String(sd.hiTemp || '').replace(',', '.'));
+                            if (!isNaN(stLo) && !isNaN(stHi)) {
+                                rangeHtml = ` <span class="aurora-weather-range">(${stLo.toFixed(1).replace('.', ',')}°–${stHi.toFixed(1).replace('.', ',')}°)</span>`;
+                            }
+                            const stRain = parseFloat(String(sd.rain || '0').replace(',', '.')) || 0;
+                            if (stRain <= 0.1 && (weatherIcon === '🌧️' || weatherIcon === '🌦️')) {
+                                weatherIcon = '☁️';
+                            } else if (stRain > 0.1) {
+                                weatherIcon = '🌧️';
+                            }
+                        }
+                    }
+                } catch (e) {
+                    // Fallback gracefully to Open-Meteo labeled "Πρόγν."
+                }
+            }
+
             if (!window._auroraDemoWeather) {
-                weatherEl.innerHTML = `${name} ${temp}°C ${weatherInfo.icon}${rangeHtml}`;
+                weatherEl.innerHTML = `${sourcePrefix}${name} ${tempText}°C ${weatherIcon}${rangeHtml}`;
             }
         }
     } catch (error) {
@@ -2792,7 +2824,7 @@ function updateSlideProgressHud(index, slideList, durationMs) {
 
     if (counterEl) {
         counterEl.textContent = remotePinned
-            ? `${index + 1} / ${slideList.length} • 📌 Κλειδωμένο`
+            ? `${index + 1} / ${slideList.length} 🔒`
             : `${index + 1} / ${slideList.length}`;
     }
 
@@ -3950,7 +3982,7 @@ function initScreenTelemetryAndRemote() {
 // the page reloads with a cache-busting URL. A localStorage guard prevents
 // repeated reloads if version.json was updated but script files were not.
 // ===================================================
-const APP_VERSION = '2026_AURORA_V51';
+const APP_VERSION = '2026_AURORA_V52';
 
 async function checkForAppUpdate() {
     try {
