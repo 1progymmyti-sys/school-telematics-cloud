@@ -4,7 +4,7 @@
 // never blocks Firestore/APIs or video Range requests,
 // and never serves stale version.json when online.
 // ===================================================
-const CACHE_NAME = 'stc-aurora-cache-v50';
+const CACHE_NAME = 'stc-aurora-cache-v51';
 const APP_SHELL_ASSETS = [
     './',
     './index.html',

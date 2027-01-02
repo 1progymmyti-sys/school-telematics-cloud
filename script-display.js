@@ -2870,6 +2870,7 @@ function startRotation() {
     }
 
     updateSlideProgressHud(currentIndex, slides, duration);
+    scheduleSlideChangeHeartbeat();
 
     if (!remotePinned) {
         timer = setTimeout(() => {
@@ -3795,16 +3796,39 @@ function getOrCreateScreenId() {
     }
 }
 
-function detectDeviceFriendlyName() {
+function getDeviceDisplayMetrics() {
     const ua = navigator.userAgent || '';
+    const w = window.screen.width || window.innerWidth || 0;
+    const h = window.screen.height || window.innerHeight || 0;
+    const dpr = Math.max(1, Number(window.devicePixelRatio) || 1);
+    const physW = Math.round(w * dpr);
+    const physH = Math.round(h * dpr);
+    const maxPhys = Math.max(physW, physH);
+    const isLandscape = w >= h;
+    const aspect = h > 0 ? (w / h) : 0;
+    const is16x9 = isLandscape && Math.abs(aspect - (16 / 9)) < 0.09;
+    const hasTouch = (navigator.maxTouchPoints || 0) > 0;
+    const coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    const isLikelyAndroidTv = /Android/i.test(ua) && (
+        /Android TV|BRAVIA|AFT|GoogleTV|SMART-TV|SmartTV|MIBOX|SHIELD|TV Bro|BrowseHere|Large Screen|Philips|TCL|Hisense|VIDAA|HbbTV|NetCast/i.test(ua) ||
+        (!hasTouch && isLandscape) ||
+        (!coarsePointer && is16x9 && maxPhys >= 1280) ||
+        (!/Mobile/i.test(ua) && is16x9 && maxPhys >= 1800)
+    );
+    const isTv = /Viera|Panasonic|Tizen|Web0S|webOS/i.test(ua) || isLikelyAndroidTv;
+    const resolution = (isTv && dpr > 1) ? `${physW}×${physH}` : `${w}×${h}`;
+    return { ua, hasTouch, isLikelyAndroidTv, isTv, resolution };
+}
+
+function detectDeviceFriendlyName() {
     const zone = getActiveScreenZone();
-    const res = `${window.screen.width}×${window.screen.height}`;
+    const { ua, hasTouch, isLikelyAndroidTv, resolution } = getDeviceDisplayMetrics();
     let kind = 'Οθόνη Browser';
     if (/Viera|Panasonic/i.test(ua)) kind = 'Panasonic Smart TV';
     else if (/Tizen/i.test(ua)) kind = 'Samsung Smart TV';
     else if (/Web0S|webOS/i.test(ua)) kind = 'LG Smart TV';
-    else if (/Android TV|BRAVIA|AFT|GoogleTV|SMART-TV|SmartTV/i.test(ua)) kind = 'Android / Smart TV';
-    else if (/iPad/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) kind = 'iPad';
+    else if (isLikelyAndroidTv) kind = 'Android Smart TV';
+    else if (/iPad/i.test(ua) || (navigator.platform === 'MacIntel' && hasTouch)) kind = 'iPad';
     else if (/iPhone|Android/i.test(ua)) kind = 'Κινητό / Tablet';
     else if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') kind = 'Τοπικός Υπολογιστής (Local)';
     else kind = 'Υπολογιστής / Οθόνη';
@@ -3814,12 +3838,27 @@ function detectDeviceFriendlyName() {
         entrance: 'Είσοδος'
     };
     const label = zoneLabels[zone] || zone;
-    return (zone && zone !== 'entrance') ? `${label} (${kind})` : `${kind} (${res})`;
+    return (zone && zone !== 'entrance') ? `${label} (${kind})` : `${kind} (${resolution})`;
+}
+
+let slideHeartbeatDebounceTimer = null;
+let lastSlideHeartbeatAtMs = 0;
+
+function scheduleSlideChangeHeartbeat() {
+    if (IS_MINI_PREVIEW || document.hidden || !myScreenId) return;
+    if (slideHeartbeatDebounceTimer) clearTimeout(slideHeartbeatDebounceTimer);
+    const elapsed = Date.now() - lastSlideHeartbeatAtMs;
+    const delay = elapsed >= 4000 ? 450 : (4000 - elapsed);
+    slideHeartbeatDebounceTimer = setTimeout(() => {
+        slideHeartbeatDebounceTimer = null;
+        if (!document.hidden) sendScreenHeartbeat();
+    }, delay);
 }
 
 async function sendScreenHeartbeat() {
     if (IS_MINI_PREVIEW || !myScreenId) return;
     try {
+        lastSlideHeartbeatAtMs = Date.now();
         const curSlide = (slides && slides.length > 0 && slides[currentIndex]) ? slides[currentIndex] : null;
         const curTitle = emergencyActive
             ? '🚨 ΕΚΤΑΚΤΗ ΑΝΑΓΚΗ'
@@ -3829,10 +3868,11 @@ async function sendScreenHeartbeat() {
             ? '🌙 Ambient Mode'
             : (curSlide ? getFriendlySlideTitle(curSlide) : 'Αναμονή...');
         const syncedUtc = getSyncedUtcMs();
+        const { resolution } = getDeviceDisplayMetrics();
         const payload = {
             id: myScreenId,
             defaultName: detectDeviceFriendlyName(),
-            resolution: `${window.screen.width}×${window.screen.height}`,
+            resolution,
             version: APP_VERSION,
             currentSlideTitle: curTitle,
             currentSlideIndex: slides && slides.length > 0 ? (currentIndex + 1) : 0,
@@ -3910,7 +3950,7 @@ function initScreenTelemetryAndRemote() {
 // the page reloads with a cache-busting URL. A localStorage guard prevents
 // repeated reloads if version.json was updated but script files were not.
 // ===================================================
-const APP_VERSION = '2026_AURORA_V50';
+const APP_VERSION = '2026_AURORA_V51';
 
 async function checkForAppUpdate() {
     try {
